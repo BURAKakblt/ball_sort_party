@@ -20,6 +20,7 @@ class LevelCompleteOverlay extends StatefulWidget {
     required this.moves,
     required this.onReplay,
     this.reduceMotion = false,
+    this.coinsPending = false,
   });
 
   final Level level;
@@ -28,6 +29,9 @@ class LevelCompleteOverlay extends StatefulWidget {
   final int moves;
   final VoidCallback onReplay;
   final bool reduceMotion;
+
+  /// Server economy: [coins] are added once the server confirms the clear.
+  final bool coinsPending;
 
   @override
   State<LevelCompleteOverlay> createState() => _LevelCompleteOverlayState();
@@ -112,6 +116,11 @@ class _LevelCompleteOverlayState extends State<LevelCompleteOverlay>
                         if (widget.coins == 0)
                           Text(
                             'Tekrar oynamada altın ödülü verilmez',
+                            style: AppText.body.copyWith(fontSize: 12),
+                          )
+                        else if (widget.coinsPending)
+                          Text(
+                            'Altın, sunucu onaylayınca hesabına eklenecek',
                             style: AppText.body.copyWith(fontSize: 12),
                           ),
                         const SizedBox(height: 16),

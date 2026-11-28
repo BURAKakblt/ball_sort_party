@@ -6,6 +6,8 @@ rules_version = '2';
 //   users/{uid}/progress/main   player-writable (validated, can't regress)
 //   users/{uid}/economy/*       SERVER ONLY (coins, lives, items) — read-only
 //   users/{uid}/purchases/*     SERVER ONLY (store receipts)       — read-only
+//   users/{uid}/economyRequests/*, users/{uid}/ledger/*
+//                               SERVER ONLY (idempotency + audit)  — no client access
 // Everything else is denied.
 //
 // Coins, lives and purchase rights can only change through Cloud Functions
@@ -68,6 +70,15 @@ service cloud.firestore {
       match /purchases/{purchaseId} {
         allow read: if isOwner(uid);
         allow write: if false;
+      }
+
+      // Written only by the economy functions; clients never see or touch them.
+      match /economyRequests/{requestId} {
+        allow read, write: if false;
+      }
+
+      match /ledger/{entryId} {
+        allow read, write: if false;
       }
     }
 

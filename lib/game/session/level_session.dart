@@ -102,6 +102,15 @@ class LevelSession {
     });
   }
 
+  /// Server economy: the coin rescue for this failure was paid on the
+  /// server; applies the board change (kept FAILED until analyzed, like
+  /// [paidRescue]). Returns false when nothing was applied.
+  bool applyPaidRescue(bool Function() apply) {
+    if (!isFailed || !apply()) return false;
+    save();
+    return true;
+  }
+
   /// FAILED → PLAYING after a successful rescue that changed the board.
   void recover() {
     if (!isFailed) return;

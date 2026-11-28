@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../economy/economy_service.dart';
 import '../../app.dart';
 import '../../audio/audio_service.dart';
 import '../../cloud/sync_service.dart';
@@ -316,6 +317,7 @@ class _CloudSaveCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text('Gönderilmeyi bekleyen değişiklikler var', style: AppText.body.copyWith(fontSize: 13)),
               ],
+              _EconomyStatusLine(AppScope.economyOf(context)),
               if (user != null && user.isAnonymous) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -332,6 +334,34 @@ class _CloudSaveCard extends StatelessWidget {
               ),
             ],
           ),
+        );
+      },
+    );
+  }
+}
+
+/// Where coins and items are kept, and what is still waiting for the server.
+class _EconomyStatusLine extends StatelessWidget {
+  const _EconomyStatusLine(this.economy);
+
+  final EconomyService economy;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([economy, economy.progress]),
+      builder: (context, _) {
+        final p = economy.progress;
+        final where = p.serverEconomy ? 'Altın ve eşyalar: sunucuda' : 'Altın ve eşyalar: bu cihazda';
+        final lines = [
+          where,
+          if (economy.detail != null && economy.status != EconomyStatus.online) economy.detail!,
+          if (p.pendingRewardCoins > 0) '${p.pendingRewardCoins} altın ödül onay bekliyor',
+          if (economy.pendingOps > 0) '${economy.pendingOps} işlem sunucuya gönderilmeyi bekliyor',
+        ];
+        return Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(lines.join('\n'), style: AppText.body.copyWith(fontSize: 13)),
         );
       },
     );

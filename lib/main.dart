@@ -14,6 +14,7 @@ import 'cloud/sync_outbox.dart';
 import 'cloud/sync_service.dart';
 import 'data/player_progress.dart';
 import 'data/progress_store.dart';
+import 'economy/economy_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,8 +34,9 @@ Future<void> main() async {
     progress: progress,
     outbox: SyncOutbox(SharedPreferencesStore(await SharedPreferences.getInstance())),
   );
-  runApp(BallSortPartyApp(progress: progress, audio: audio, sync: sync));
+  final economy = EconomyService(progress: progress);
+  runApp(BallSortPartyApp(progress: progress, audio: audio, sync: sync, economy: economy));
   // Offline-first: the game is already running; the cloud connects in the
   // background (or reports "not configured") and never blocks play.
-  unawaited(startCloud(sync, CloudConfig.fromEnvironment()));
+  unawaited(startCloud(sync, CloudConfig.fromEnvironment(), economy: economy));
 }

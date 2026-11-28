@@ -14,6 +14,7 @@ import '../../core/widgets/game_button.dart';
 import '../../core/widgets/game_dialog.dart';
 import '../../core/widgets/gift_box.dart';
 import '../../core/widgets/resource_chips.dart';
+import '../../economy/economy_service.dart';
 import '../../data/economy_config.dart';
 import '../../data/gift_config.dart';
 
@@ -70,9 +71,19 @@ class _GiftScreenState extends State<GiftScreen> with TickerProviderStateMixin {
       showToast(context, 'Sonraki hediye: ${formatDuration(p.timeUntilGift)}');
       return;
     }
-    // Grant first (single save) so closing the app mid-animation loses nothing.
-    final reward = p.openGift(_random);
-    if (reward == null) return;
+    // Grant first (single save / confirmed by the server) so closing the
+    // app mid-animation loses nothing; nothing is shown before that.
+    final (outcome, reward) = await AppScope.economyOf(context).openGift(_random);
+    if (!mounted || outcome == EconomyOutcome.busy) return;
+    if (reward == null) {
+      audio.play(Sfx.invalid);
+      showToast(
+        context,
+        outcome == EconomyOutcome.notYet ? 'Sonraki hediye: ${formatDuration(p.timeUntilGift)}' : economyMessage(outcome),
+      );
+      return;
+    }
+    if (_chosen != null) return;
     setState(() {
       _chosen = index;
       _reward = reward;

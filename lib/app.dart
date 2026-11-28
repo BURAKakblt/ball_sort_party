@@ -4,6 +4,7 @@ import 'audio/audio_service.dart';
 import 'cloud/sync_service.dart';
 import 'core/theme/app_theme.dart';
 import 'data/player_progress.dart';
+import 'economy/economy_service.dart';
 import 'screens/home/main_shell.dart';
 import 'services/rewarded_ad_service.dart';
 
@@ -16,8 +17,10 @@ class AppScope extends InheritedNotifier<PlayerProgress> {
     AudioService? audio,
     this.ads = const UnavailableRewardedAdService(),
     this.sync,
+    EconomyService? economy,
     required super.child,
   }) : audio = audio ?? AudioService.disabled(),
+       economy = economy ?? (_localEconomy[progress] ??= EconomyService(progress: progress)),
        super(notifier: progress);
 
   final AudioService audio;
@@ -25,6 +28,15 @@ class AppScope extends InheritedNotifier<PlayerProgress> {
 
   /// Cloud save (null in tests / when not created).
   final SyncService? sync;
+
+  /// Every economy action goes through this (local or server economy).
+  final EconomyService economy;
+
+  /// One local-only service per progress when none is given (tests).
+  static final _localEconomy = Expando<EconomyService>();
+
+  static EconomyService economyOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()!.economy;
 
   static PlayerProgress of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
@@ -47,11 +59,12 @@ class AppScope extends InheritedNotifier<PlayerProgress> {
 }
 
 class BallSortPartyApp extends StatelessWidget {
-  const BallSortPartyApp({super.key, required this.progress, this.audio, this.sync});
+  const BallSortPartyApp({super.key, required this.progress, this.audio, this.sync, this.economy});
 
   final PlayerProgress progress;
   final AudioService? audio;
   final SyncService? sync;
+  final EconomyService? economy;
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +72,7 @@ class BallSortPartyApp extends StatelessWidget {
       progress: progress,
       audio: audio,
       sync: sync,
+      economy: economy,
       child: MaterialApp(
         title: 'Ball Sort Party',
         debugShowCheckedModeBanner: false,

@@ -9,6 +9,7 @@ import '../../core/widgets/game_dialog.dart';
 import '../../audio/audio_service.dart';
 import '../../data/economy_config.dart';
 import '../../data/player_progress.dart';
+import '../../economy/economy_service.dart';
 import '../home/top_bar.dart';
 
 /// Coin shop (working) + real-money / ad offers (placeholders, not integrated).
@@ -19,13 +20,17 @@ class ShopScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppScope.of(context);
 
-    void buy(bool Function() purchase, String done) {
-      if (purchase()) {
+    // Success is shown only after the purchase really happened (on the
+    // server economy: after the server confirmed it).
+    Future<void> buy(ShopItem item, String done) async {
+      final outcome = await AppScope.economyOf(context).buy(item);
+      if (!context.mounted || outcome == EconomyOutcome.busy) return;
+      if (outcome == EconomyOutcome.success) {
         AppScope.audioOf(context).play(Sfx.purchase);
         showToast(context, done);
       } else {
         AppScope.audioOf(context).play(Sfx.invalid);
-        showToast(context, 'Yeterli altının yok');
+        showToast(context, economyMessage(outcome));
       }
     }
 
@@ -43,7 +48,7 @@ class ShopScreen extends StatelessWidget {
             title: '${EconomyConfig.undoPackSize}x Geri Al',
             subtitle: 'Sahip olunan: ${p.undos}',
             price: EconomyConfig.undoPackPrice,
-            onBuy: () => buy(p.buyUndoPack, '${EconomyConfig.undoPackSize} geri alma eklendi'),
+            onBuy: () => buy(ShopItem.undoPack, '${EconomyConfig.undoPackSize} geri alma eklendi'),
           ),
           _ShopItem(
             icon: Icons.shuffle_rounded,
@@ -51,7 +56,7 @@ class ShopScreen extends StatelessWidget {
             title: '1x Karıştır',
             subtitle: 'Sahip olunan: ${p.shuffles}',
             price: EconomyConfig.shufflePrice,
-            onBuy: () => buy(p.buyShuffle, '1 karıştırma eklendi'),
+            onBuy: () => buy(ShopItem.shuffle, '1 karıştırma eklendi'),
           ),
           _ShopItem(
             icon: Icons.add_box_rounded,
@@ -59,7 +64,7 @@ class ShopScreen extends StatelessWidget {
             title: '1x Ekstra Şişe',
             subtitle: 'Sahip olunan: ${p.extraBottles}',
             price: EconomyConfig.extraBottlePrice,
-            onBuy: () => buy(p.buyExtraBottle, '1 ekstra şişe eklendi'),
+            onBuy: () => buy(ShopItem.extraBottle, '1 ekstra şişe eklendi'),
           ),
           const _Section('CANLAR'),
           _ShopItem(
@@ -70,7 +75,7 @@ class ShopScreen extends StatelessWidget {
                 ? '${p.lives}/${PlayerProgress.maxLives} can'
                 : 'Canların dolu',
             price: EconomyConfig.oneLifePrice,
-            onBuy: p.canBuyLife ? () => buy(p.buyOneLife, '+1 can') : null,
+            onBuy: p.canBuyLife ? () => buy(ShopItem.oneLife, '+1 can') : null,
           ),
           _ShopItem(
             icon: Icons.favorite_rounded,
@@ -80,7 +85,7 @@ class ShopScreen extends StatelessWidget {
                 ? '${PlayerProgress.maxLives - p.lives} can eklenir'
                 : 'Canların dolu',
             price: p.canBuyLife ? p.refillPrice : EconomyConfig.fullLivesPrice,
-            onBuy: p.canBuyLife ? () => buy(p.buyLifeRefill, 'Canların doldu!') : null,
+            onBuy: p.canBuyLife ? () => buy(ShopItem.lifeRefill, 'Canların doldu!') : null,
           ),
           const _Section('ALTIN PAKETLERİ'),
           const _ShopItem(

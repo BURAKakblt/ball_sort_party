@@ -40,8 +40,11 @@ class SharedPreferencesStore implements ProgressStore {
 /// - Schema 3: adds `starSigs` (layout signature each star record was earned
 ///   on). Older star records have none → they are kept as "legacy" (the
 ///   level stays cleared, coins are never paid again, a replay refreshes them).
+/// - Schema 4: adds optional `econ` (server economy: last wallet, queued
+///   offline ops, backup of the pre-server local balances). Absent = local
+///   economy, exactly as before.
 abstract final class SaveSchema {
-  static const current = 3;
+  static const current = 4;
   static const key = 'player_progress';
   static const legacyKey = 'player_progress_v1';
 
@@ -76,6 +79,7 @@ abstract final class SaveSchema {
       m['starSigs'] = <String, String>{}; // all existing stars become legacy
       version = 3;
     }
+    if (version < 4) version = 4; // `econ` is optional: nothing to convert
     m['schema'] = version;
     return m;
   }

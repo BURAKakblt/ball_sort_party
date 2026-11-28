@@ -1,0 +1,31 @@
+{
+  "_comment": "Shared economy numbers. MUST match lib/data/economy_config.dart and lib/data/gift_config.dart (enforced by test/economy/shared_config_test.dart).",
+  "startingCoins": 200,
+  "startingShuffles": 3,
+  "startingExtraBottles": 2,
+  "startingUndos": 5,
+  "maxLives": 5,
+  "lifeRegenMinutes": 20,
+  "levelCount": 50,
+  "levelRewardMin": 20,
+  "levelRewardMax": 50,
+  "dailyLoginReward": 50,
+  "undoPackSize": 5,
+  "prices": {
+    "oneLife": 150,
+    "fullLives": 600,
+    "extraBottle": 200,
+    "shuffle": 150,
+    "undoPack": 100,
+    "rescueWithCoins": 200
+  },
+  "giftCooldownHours": 48,
+  "giftPool": [
+    { "id": "coins100", "kind": "coins", "amount": 100, "weight": 30 },
+    { "id": "coins150", "kind": "coins", "amount": 150, "weight": 25 },
+    { "id": "coins250", "kind": "coins", "amount": 250, "weight": 10 },
+    { "id": "lives2", "kind": "lives", "amount": 2, "weight": 15 },
+    { "id": "bottle1", "kind": "extraBottles", "amount": 1, "weight": 10 },
+    { "id": "shuffle2", "kind": "shuffles", "amount": 2, "weight": 10 }
+  ]
+}

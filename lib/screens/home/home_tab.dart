@@ -12,6 +12,7 @@ import '../../core/widgets/game_button.dart';
 import '../../core/widgets/game_dialog.dart';
 import '../../core/widgets/gift_box.dart';
 import '../../core/widgets/resource_chips.dart';
+import '../../economy/economy_service.dart';
 import '../../data/player_progress.dart';
 import '../../game/engine/ball_type.dart';
 import '../../game/render/ball_painter.dart';
@@ -282,9 +283,12 @@ class _DailyRewardCardState extends State<_DailyRewardCard> {
   }
 
   Future<void> _claim() async {
-    final p = AppScope.read(context);
-    final amount = p.claimDaily();
-    if (amount == 0) return;
+    final (outcome, amount) = await AppScope.economyOf(context).claimDaily();
+    if (!mounted || outcome == EconomyOutcome.busy) return;
+    if (amount == 0) {
+      if (outcome != EconomyOutcome.notYet) showToast(context, economyMessage(outcome));
+      return;
+    }
     AppScope.audioOf(context).play(Sfx.coin);
     await showGameDialog<void>(
       context,

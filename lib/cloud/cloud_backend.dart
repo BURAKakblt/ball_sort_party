@@ -70,17 +70,3 @@ abstract interface class CloudRepository {
     CloudProgress Function(CloudProgress local, CloudProgress remote) merge,
   );
 }
-
-/// Server-authoritative economy (Cloud Functions). The client may only
-/// REQUEST changes; the server validates and applies them.
-///
-/// Phase 1: contract only — the functions are not written/deployed yet, so
-/// the app keeps its local economy (see docs/cloud/README.md).
-abstract interface class EconomyApi {
-  /// Asks the server to grant the first-clear reward for [level].
-  /// [requestId] makes retries idempotent.
-  Future<Map<String, Object?>> claimLevelReward({required int level, required int stars, required String requestId});
-
-  /// Asks the server to perform a coin purchase of [itemId].
-  Future<Map<String, Object?>> purchaseWithCoins({required String itemId, required String requestId});
-}

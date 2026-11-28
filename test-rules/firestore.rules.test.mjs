@@ -114,3 +114,27 @@ test('another player cannot touch someone else\'s profile, economy or purchases'
 test('oversized device id is rejected', async () => {
   await assertFails(setDoc(progressDoc('alice'), progress({ deviceId: 'x'.repeat(65) })));
 });
+
+test('economy idempotency records and ledger are server-only', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users/alice/economyRequests/r1'), { outcome: 'ok' });
+    await setDoc(doc(ctx.firestore(), 'users/alice/ledger/l1'), { kind: 'purchase' });
+  });
+  await assertFails(getDoc(doc(db('alice'), 'users/alice/economyRequests/r1')));
+  await assertFails(getDoc(doc(db('alice'), 'users/alice/ledger/l1')));
+  // Pre-seeding a request record would let a client skip a charge later.
+  await assertFails(setDoc(doc(db('alice'), 'users/alice/economyRequests/r2'), { outcome: 'ok', fp: 'x' }));
+  await assertFails(deleteDoc(doc(db('alice'), 'users/alice/economyRequests/r1')));
+  await assertFails(setDoc(doc(db('alice'), 'users/alice/ledger/l2'), { kind: 'gift' }));
+  await assertFails(getDoc(doc(db('bob'), 'users/alice/ledger/l1')));
+});
+
+test('the wallet document cannot be created, edited or deleted by the player', async () => {
+  await assertFails(setDoc(doc(db('alice'), 'users/alice/economy/state'), { coins: 200, lives: 5 }));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users/alice/economy/state'), { coins: 200, lives: 5, rev: 1 });
+  });
+  await assertFails(updateDoc(doc(db('alice'), 'users/alice/economy/state'), { lives: 99 }));
+  await assertFails(updateDoc(doc(db('alice'), 'users/alice/economy/state'), { rewardedLevels: {} }));
+  await assertFails(deleteDoc(doc(db('alice'), 'users/alice/economy/state')));
+});

@@ -147,13 +147,13 @@ void main() {
       expect(p.starsAreCurrent(2), isFalse);
     });
 
-    test('upgraded save is written as schema 3 with star signatures', () async {
+    test('upgraded save is written as the current schema with star signatures', () async {
       store.data[SaveSchema.key] = jsonEncode(tenLevelSave());
       final p = open();
       p.completeLevel(2, 3);
       await settle();
       final saved = jsonDecode(store.data[SaveSchema.key]!) as Map<String, dynamic>;
-      expect(saved['schema'], 3);
+      expect(saved['schema'], SaveSchema.current);
       expect((saved['starSigs'] as Map)['2'], LevelRun.signatureOf(kLevels[1].layout));
       expect((saved['starSigs'] as Map)['3'], PlayerProgress.legacyStarSig);
     });

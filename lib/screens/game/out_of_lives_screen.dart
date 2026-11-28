@@ -10,6 +10,7 @@ import '../../core/widgets/game_button.dart';
 import '../../core/widgets/game_dialog.dart';
 import '../../core/widgets/resource_chips.dart';
 import '../../audio/audio_service.dart';
+import '../../economy/economy_service.dart';
 import '../../data/economy_config.dart';
 import '../../data/player_progress.dart';
 import '../../services/rewarded_ad_service.dart';
@@ -41,15 +42,33 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
     super.dispose();
   }
 
-  void _buy(bool Function() purchase, String done) {
+  Future<void> _buy(ShopItem item, String done) async {
+    final outcome = await AppScope.economyOf(context).buy(item);
+    if (!mounted || outcome == EconomyOutcome.busy) return;
+    _show(outcome == EconomyOutcome.success, done, economyMessage(outcome));
+  }
+
+  /// Rewarded-ad life. Only on the local economy: on the server economy an
+  /// ad reward needs server-side ad verification, which isn't integrated.
+  void _adLife() {
+    final p = AppScope.read(context);
+    if (p.serverEconomy) {
+      _show(false, '', 'Reklam ödülü henüz desteklenmiyor');
+      return;
+    }
+    p.addLives(1);
+    _show(true, '+1 can!', '');
+  }
+
+  void _show(bool ok, String done, String failure) {
     final audio = AppScope.audioOf(context);
-    if (purchase()) {
+    if (ok) {
       audio.play(Sfx.life);
       showToast(context, done);
       Navigator.of(context).pop();
     } else {
       audio.play(Sfx.invalid);
-      showToast(context, 'Yeterli altının yok');
+      showToast(context, failure);
     }
   }
 
@@ -122,7 +141,7 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
                         label: '+1 CAN  •  ${EconomyConfig.oneLifePrice}',
                         icon: Icons.favorite_rounded,
                         palette: ButtonPalette.gold,
-                        onPressed: p.canBuyLife ? () => _buy(p.buyOneLife, '+1 can!') : null,
+                        onPressed: p.canBuyLife ? () => _buy(ShopItem.oneLife, '+1 can!') : null,
                       ),
                       const SizedBox(height: 14),
                       GameButton(
@@ -131,15 +150,12 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
                             : 'CANLAR DOLU',
                         icon: Icons.favorite_rounded,
                         palette: ButtonPalette.gold,
-                        onPressed: p.canBuyLife ? () => _buy(p.buyLifeRefill, 'Canların doldu!') : null,
+                        onPressed: p.canBuyLife ? () => _buy(ShopItem.lifeRefill, 'Canların doldu!') : null,
                       ),
                       const SizedBox(height: 14),
                       // Rewarded ads are not integrated: the button stays disabled
                       // until a RewardedAdService reports an ad as ready.
-                      _AdLifeButton(onRewarded: () => _buy(() {
-                        p.addLives(1);
-                        return true;
-                      }, '+1 can!')),
+                      _AdLifeButton(onRewarded: _adLife),
                       const SizedBox(height: 14),
                       GameButton(
                         label: 'ANA MENÜ',

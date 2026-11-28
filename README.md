@@ -35,6 +35,8 @@ tool/gen_audio.dart    Tüm müzik ve efektleri sıfırdan sentezler (assets/aud
 tool/level_metrics.dart  Seviye zorluk raporu (par, durum sayısı, çıkmaz %, sıradan oyuncu başarı %)
 tool/level_search.dart   Zorluk hedefine uyan dizilim arar
 tool/level_gen.dart      50 seviyeyi gruplar halinde üretir (kanıtlanmış çözülebilirlik, tekrar/benzerlik filtresi)
+lib/economy/           EconomyService: yerel ↔ sunucu ekonomisi, çevrimdışı kuyruk
+functions/             Cloud Functions (TypeScript): sunucu otoriteli ekonomi
 ```
 
 ## Seviyeler
@@ -75,8 +77,9 @@ kurulum adımları: [docs/cloud/README.md](docs/cloud/README.md).
 
 ## Güvenlik notu
 
-Ekonomi tamamen cihazda tutulur. Cihaz saatini değiştirmek can/hediye sayaçlarını
-etkileyebilir, uygulama verisini silmek ilerlemeyi sıfırlar. Hile koruması için sunucu tarafı gerekir.
+Sunucu otoriteli ekonomi (`functions/`) yazıldı ve emülatörde test edildi, ancak henüz deploy
+edilmedi; o zamana kadar ekonomi cihazda tutulur (cihaz saati can/hediye sayaçlarını etkileyebilir).
+Ayrıntılar ve risk değerlendirmesi: [docs/cloud/README.md](docs/cloud/README.md).
 
 ## Henüz aktif olmayanlar ("YAKINDA" etiketli)
 

@@ -8,6 +8,7 @@ import '../game/levels/level_data.dart';
 import '../game/session/level_run.dart';
 import '../cloud/cloud_models.dart';
 import '../cloud/progress_merge.dart';
+import '../economy/wallet.dart';
 import 'economy_config.dart';
 import 'gift_config.dart';
 import 'progress_store.dart';
@@ -30,9 +31,17 @@ enum PurchaseResult {
 /// Every mutating method validates first and then applies all of its changes
 /// in a single save, so a purchase or reward is never half-applied.
 ///
-/// Note: local storage is not tamper-proof. Changing the device clock can
-/// speed up life regeneration / gift timers, and clearing app data resets
-/// progress. A server-side economy is required to prevent that.
+/// Economy modes:
+/// - LOCAL (default, and whenever the economy server is unreachable before
+///   the first switch): coins, lives and items live on the device. Not
+///   tamper-proof — the device clock drives regeneration and gift timers.
+/// - SERVER (after [enterServerEconomy]): balances are the last wallet the
+///   server sent minus uses still waiting in [pendingEconomyOps]. Items and
+///   lives can still be USED offline (queued, validated by the server
+///   later); coin purchases, daily rewards and gifts only happen on the
+///   server (see EconomyService); first-clear rewards are queued and paid
+///   only after the server accepts them. The pre-switch local balances are
+///   kept in the save as a backup.
 class PlayerProgress extends ChangeNotifier {
   PlayerProgress(SharedPreferences prefs, {DateTime Function()? clock})
     : this.withStore(SharedPreferencesStore(prefs), clock: clock);
@@ -92,6 +101,18 @@ class PlayerProgress extends ChangeNotifier {
   int? _lastGiftAtMs;
   String? _lastGiftId;
   late Map<int, LevelRun> _runs;
+
+  // Server economy (null wallet = local economy).
+  ServerWallet? _wallet;
+
+  /// Server clock minus device clock when [_wallet] arrived.
+  int _walletOffsetMs = 0;
+  String? _walletUid;
+  late List<EconomyOp> _pendingOps;
+
+  /// Local balances at the moment of switching to the server (backup).
+  Map<String, dynamic>? _legacyWallet;
+  int _opCounter = 0;
 
   // Settings.
   late bool soundOn;
@@ -179,12 +200,15 @@ class PlayerProgress extends ChangeNotifier {
       _nextLifeAtMs = _now().add(lifeRegen).millisecondsSinceEpoch;
     }
     _lives--;
+    _consumed(Consumable.life);
     _commit();
     return true;
   }
 
   /// Grants lives (gifts, future rewarded ads). May exceed [maxLives].
+  /// Local economy only: on the server economy grants come from the server.
   void addLives(int amount) {
+    if (serverEconomy) return;
     _regenerate();
     _lives += amount;
     if (_lives >= maxLives) _nextLifeAtMs = null;
@@ -238,6 +262,8 @@ class PlayerProgress extends ChangeNotifier {
   /// afford [cost] AND [apply] succeeds; both changes are saved together.
   /// A repeated [requestId] is never charged or applied twice.
   PurchaseResult purchase(int cost, bool Function() apply, {String? requestId}) {
+    // On the server economy coins are only spent by the server.
+    if (serverEconomy) return PurchaseResult.notApplicable;
     if (requestId != null && _processed.contains(requestId)) {
       return PurchaseResult.alreadyProcessed;
     }
@@ -263,7 +289,7 @@ class PlayerProgress extends ChangeNotifier {
   bool canAfford(int cost) => _coins >= cost;
 
   void addCoins(int amount) {
-    if (amount <= 0) return;
+    if (amount <= 0 || serverEconomy) return;
     _coins += amount;
     _commit();
   }
@@ -286,6 +312,7 @@ class PlayerProgress extends ChangeNotifier {
   bool useShuffle() {
     if (_shuffles <= 0) return false;
     _shuffles--;
+    _consumed(Consumable.shuffle);
     _commit();
     return true;
   }
@@ -293,6 +320,7 @@ class PlayerProgress extends ChangeNotifier {
   bool useExtraBottle() {
     if (_extraBottles <= 0) return false;
     _extraBottles--;
+    _consumed(Consumable.extraBottle);
     _commit();
     return true;
   }
@@ -300,6 +328,7 @@ class PlayerProgress extends ChangeNotifier {
   bool useUndo() {
     if (_undos <= 0) return false;
     _undos--;
+    _consumed(Consumable.undo);
     _commit();
     return true;
   }
@@ -319,8 +348,17 @@ class PlayerProgress extends ChangeNotifier {
     }
     _completedAt[level] = _now().millisecondsSinceEpoch;
     if (level >= _unlockedLevel) _unlockedLevel = min(level + 1, levelCount + 1);
-    final reward = firstClear ? EconomyConfig.levelReward(level, levelCount) : 0;
-    _coins += reward;
+    var reward = firstClear ? EconomyConfig.levelReward(level, levelCount) : 0;
+    if (serverEconomy) {
+      // Paid by the server once it validates the clear (queued; works offline).
+      if (reward > 0 && !_wallet!.rewardedLevels.contains(level) && !isRewardPending(level)) {
+        _pendingOps.add(EconomyOp.levelReward(newRequestId('lvl$level'), level, stars, reward));
+      } else {
+        reward = 0;
+      }
+    } else {
+      _coins += reward;
+    }
     _runs.remove(level);
     _commit();
     return reward;
@@ -373,6 +411,7 @@ class PlayerProgress extends ChangeNotifier {
       _nextLifeAtMs = _now().add(lifeRegen).millisecondsSinceEpoch;
     }
     _lives--;
+    _consumed(Consumable.life);
     _runs.remove(level);
     _commit();
     return true;
@@ -468,7 +507,7 @@ class PlayerProgress extends ChangeNotifier {
 
   /// Returns the coins granted, or 0 if already claimed today.
   int claimDaily() {
-    if (!canClaimDaily) return 0;
+    if (!canClaimDaily || serverEconomy) return 0;
     _dailyStreak = dailyIndex + 1;
     _lastDailyClaim = _day(_now());
     _coins += dailyAmount;
@@ -499,7 +538,7 @@ class PlayerProgress extends ChangeNotifier {
   /// Opens today's gift: picks a reward, grants it and starts the cooldown in
   /// one save. Returns null if the gift is not available yet.
   GiftReward? openGift(Random random) {
-    if (!canOpenGift) return null;
+    if (!canOpenGift || serverEconomy) return null;
     final gift = GiftConfig.pick(random);
     switch (gift.kind) {
       case GiftKind.coins:
@@ -517,6 +556,98 @@ class PlayerProgress extends ChangeNotifier {
     _lastGiftId = gift.id;
     _commit();
     return gift;
+  }
+
+  // ---------------------------------------------------------------- server economy
+
+  bool get serverEconomy => _wallet != null;
+  ServerWallet? get serverWallet => _wallet;
+  String? get serverEconomyUid => _walletUid;
+  List<EconomyOp> get pendingEconomyOps => List.unmodifiable(_pendingOps);
+
+  /// First-clear coins earned but not yet confirmed by the server.
+  int get pendingRewardCoins => _pendingOps.fold(0, (a, o) => a + o.reward);
+  bool isRewardPending(int level) => _pendingOps.any((o) => o.level == level);
+
+  /// The pre-server local balances, kept as a backup after the switch.
+  Map<String, dynamic>? get legacyWalletBackup => _legacyWallet;
+
+  /// Unique, server-safe id ([A-Za-z0-9_.:-]) for an economy request.
+  String newRequestId(String prefix) {
+    final r = Random.secure().nextInt(1 << 32).toRadixString(16);
+    return '$prefix-${deviceId.substring(0, min(8, deviceId.length))}-${_now().microsecondsSinceEpoch}-${_opCounter++}-$r';
+  }
+
+  /// Local balances offered to the server for its one-time import (the
+  /// server caps them; see functions/src/economy.ts `migrate`).
+  Map<String, Object?> legacyWalletForMigration() {
+    _regenerate();
+    return {
+      'coins': _coins,
+      'lives': _lives,
+      'shuffles': _shuffles,
+      'extraBottles': _extraBottles,
+      'undos': _undos,
+      'dailyDay': ?_lastDailyClaim,
+      'dailyStreak': _dailyStreak,
+      'giftAtMs': ?_lastGiftAtMs,
+    };
+  }
+
+  /// Switches to the server economy with [wallet] as the source of truth.
+  /// The current local balances are kept in the save as a backup.
+  void enterServerEconomy(String uid, ServerWallet wallet) {
+    transaction(() {
+      _legacyWallet ??= {...legacyWalletForMigration(), 'savedAtMs': _now().millisecondsSinceEpoch};
+      _walletUid = uid;
+      _wallet = wallet;
+      _walletOffsetMs = wallet.serverNowMs - _now().millisecondsSinceEpoch;
+      _recomputeFromWallet();
+      _commit();
+    });
+  }
+
+  /// Applies a wallet from the server and drops the queued ops it has
+  /// [resolved] (accepted or finally refused). Older wallets (lower rev)
+  /// than the one already held are ignored.
+  void applyServerWallet(ServerWallet wallet, {Set<String> resolved = const {}}) {
+    if (_wallet == null) return;
+    transaction(() {
+      _pendingOps.removeWhere((o) => resolved.contains(o.requestId));
+      if (wallet.rev >= _wallet!.rev) {
+        _wallet = wallet;
+        _walletOffsetMs = wallet.serverNowMs - _now().millisecondsSinceEpoch;
+      }
+      _recomputeFromWallet();
+      _commit();
+    });
+  }
+
+  void _consumed(Consumable kind) {
+    if (serverEconomy) _pendingOps.add(EconomyOp.consume(newRequestId('use'), kind));
+  }
+
+  /// Visible balances = server wallet − uses the server hasn't seen yet.
+  void _recomputeFromWallet() {
+    final w = _wallet!;
+    int pending(Consumable c) => _pendingOps.where((o) => o.kind == c).length;
+    int? toLocal(int? serverMs) => serverMs == null ? null : serverMs - _walletOffsetMs;
+    _coins = w.coins;
+    _shuffles = max(0, w.shuffles - pending(Consumable.shuffle));
+    _extraBottles = max(0, w.extraBottles - pending(Consumable.extraBottle));
+    _undos = max(0, w.undos - pending(Consumable.undo));
+    _lives = w.lives;
+    _nextLifeAtMs = toLocal(w.nextLifeAtMs);
+    for (var i = pending(Consumable.life); i > 0; i--) {
+      _regenerate();
+      if (_lives <= 0) break;
+      if (_lives == maxLives) _nextLifeAtMs = _now().add(lifeRegen).millisecondsSinceEpoch;
+      _lives--;
+    }
+    _lastDailyClaim = w.dailyDay;
+    _dailyStreak = w.dailyStreak;
+    _lastGiftAtMs = toLocal(w.giftAtMs);
+    _lastGiftId = w.giftId;
   }
 
   // ---------------------------------------------------------------- settings
@@ -600,6 +731,15 @@ class PlayerProgress extends ChangeNotifier {
     _processed = [
       for (final id in (pick<List>('processed') ?? const [])) '$id',
     ];
+    final econ = pick<Map>('econ');
+    _wallet = ServerWallet.fromJson(econ?['wallet']);
+    _walletUid = econ?['uid'] is String ? econ!['uid'] as String : null;
+    _walletOffsetMs = econ?['offsetMs'] is num ? (econ!['offsetMs'] as num).toInt() : 0;
+    _pendingOps = [
+      if (_wallet != null)
+        for (final o in (econ?['pending'] is List ? econ!['pending'] as List : const [])) ?EconomyOp.fromJson(o),
+    ];
+    _legacyWallet = econ?['legacy'] is Map ? Map<String, dynamic>.from(econ!['legacy'] as Map) : null;
     soundOn = pick<bool>('sound') ?? true;
     musicOn = pick<bool>('music') ?? true;
     sfxVolume = readVol('sfxVolume');
@@ -662,6 +802,14 @@ class PlayerProgress extends ChangeNotifier {
         'haptics': hapticsOn,
         'reduceMotion': reduceMotion,
         'processed': _processed,
+        if (_wallet != null || _legacyWallet != null)
+          'econ': {
+            'uid': _walletUid,
+            'wallet': _wallet?.toJson(),
+            'offsetMs': _walletOffsetMs,
+            'pending': [for (final o in _pendingOps) o.toJson()],
+            'legacy': _legacyWallet,
+          },
       };
 
   /// Save without notifying (inside a transaction: deferred).

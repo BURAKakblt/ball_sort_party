@@ -14,7 +14,7 @@ SyncService ── SyncOutbox (bekleyen değişiklik + yeniden deneme, kalıcı)
    │
    ├─ AuthService        → FirebaseAuthService (anonim + hesap bağlama)
    ├─ CloudRepository    → FirestoreCloudRepository (transaction ile birleştir+yaz)
-   └─ EconomyApi         → FunctionsEconomyApi (callable, sunucu otoritesi) — henüz deploy yok
+EconomyService ── EconomyBackend → FunctionsEconomyBackend (callable, sunucu otoritesi)
 cloud_bootstrap.dart: Firebase init, App Check, emülatörler; hata → "yapılandırılmadı"
 ```
 
@@ -24,8 +24,10 @@ cloud_bootstrap.dart: Firebase init, App Check, emülatörler; hata → "yapıla
 | `lib/cloud/progress_merge.dart` | Cihazlar arası birleştirme kuralları |
 | `lib/cloud/sync_outbox.dart` | Çevrimdışı bekleyen değişiklikler, üstel geri çekilme |
 | `lib/cloud/sync_service.dart` | Eşitleme durumu ve akışı |
-| `lib/cloud/cloud_backend.dart` | Arayüzler (Auth, Repository, EconomyApi) ve hata türleri |
-| `lib/cloud/firebase_backend.dart` | Firebase uygulamaları |
+| `lib/cloud/cloud_backend.dart` | Arayüzler (Auth, Repository) ve hata türleri |
+| `lib/cloud/firebase_backend.dart` | Firebase Auth / Firestore uygulamaları |
+| `lib/economy/` | Sunucu ekonomisi istemcisi (Aşama 2) |
+| `functions/` | Cloud Functions (Aşama 2, deploy edilmedi) |
 | `lib/cloud/cloud_config.dart` | Mod (auto/emulator/off), App Check debug ↔ production |
 | `lib/cloud/cloud_bootstrap.dart` | Başlatma; asla oyunu engellemez |
 | `lib/firebase_options.dart` | `flutterfire configure` çıktısı (yalnızca herkese açık kimlikler) |
@@ -60,15 +62,76 @@ böylece aynı anda eşitleyen iki cihaz birbirinin ilerlemesini silemez.
 - Buluttan gelen veri altın/can/eşya **vermez**; başka cihazda bitirilen bölüm burada
   "temizlendi" sayılır ama ilk tamamlama altını tekrar ödenmez.
 
-## Sunucu otoritesi (ekonomi)
+## Sunucu otoriteli ekonomi (Aşama 2)
 
-Altın, can, güçlendiriciler ve satın alma hakları istemci tarafından buluta yazılamaz
-(`economy/*`, `purchases/*` → `allow write: if false`). Değişiklikler yalnızca Cloud
-Functions (Admin SDK) üzerinden, istek + App Check doğrulandıktan sonra yapılabilir.
+Durum: **kod ve emülatör testleri hazır, Cloud Functions deploy EDİLMEDİ** (Blaze planı
+gerekir). Fonksiyonlar yokken uygulama yerel ekonomiyle bugünkü gibi çalışır
+(`getEconomy` → `not-found` → yerel mod, sessizce).
 
-**Aşama 1'de fonksiyonlar yazılmadı/deploy edilmedi**: oyun ekonomisi bugünkü gibi
-yereldir (cihaz değişince taşınmaz). `EconomyApi` sözleşmesi hazır:
-`claimLevelReward(level, stars, requestId)`, `purchaseWithCoins(itemId, requestId)`.
+```
+functions/src/economy.json   Fiyat/ödül/hediye tablosu — Dart ile aynı (test/economy/… doğrular)
+functions/src/economy.ts     Saf kurallar: fiyat, ödül, can yenilenmesi, hediye, migration
+functions/src/index.ts       Callable uçlar (europe-west1), Auth + App Check + transaction + idempotency + ledger
+lib/economy/                 EconomyService (UI'nın tek giriş noktası), backend, cüzdan modeli
+```
+
+| Uç | İş |
+|---|---|
+| `getEconomy({legacy?})` | Cüzdanı döndürür; ilk çağrıda oluşturur (tek seferlik, sınırlı migration) |
+| `purchaseWithCoins({requestId, item})` | oneLife, lifeRefill, extraBottle, shuffle, undoPack |
+| `rescueWithCoins({requestId, level})` | 200 altınla kurtarma (istek kimliği = başarısızlık kimliği) |
+| `claimDailyReward({requestId, tzOffsetMinutes})` | Günde bir; iki talep arası en az 20 saat |
+| `openGift({requestId})` | 48 saat sunucu saati; ödül sunucuda `crypto.randomInt` ile seçilir |
+| `syncEconomyOps({ops})` | Çevrimdışı kuyruk: eşya/can kullanımı, ilk tamamlama ödülleri |
+
+Firestore: `economy/state` (cüzdan), `economyRequests/{id}` (idempotency), `ledger/{id}`
+(her bakiye değişikliği + sonuç bakiyesi). Üçü de istemciye kapalı (kurallar + testler).
+
+Kurallar: her işlem tek transaction (cüzdan + istek kaydı okunur → kural → cüzdan + istek
+kaydı + ledger yazılır). Aynı `requestId` tekrar gelirse saklanan sonuç döner (çift ödeme /
+çift ödül yok; eşzamanlı tekrarlar dahil). Aynı kimlik farklı işlem için kullanılırsa
+`already-exists`. Fiyat/miktar istemciden alınmaz; bilinmeyen alanlar `invalid-argument`.
+İki cihaz aynı bakiyeyi harcarsa transaction yalnızca bakiyenin izin verdiği kadarını kabul eder.
+
+### Çevrimdışı davranış (sunucu modu)
+
+- Bölümler oynanır; hamleler/ilerleme cihazda kaydedilir (değişmedi).
+- Eşya ve can **kullanımı** çevrimdışı çalışır, kayıtla aynı yazmada kuyruğa girer; sunucu
+  kendi bakiyesi boşsa reddeder ve görünüm sunucuya döner.
+- İlk tamamlama ödülü kuyruğa girer, **yerelde eklenmez** ("onay bekliyor"); ilerleme
+  buluta yüklendikten sonra sunucu doğrular ve öder.
+- Satın alma, günlük ödül, hediye, altınla kurtarma: sunucu gerekir. Bağlantı yoksa
+  "Bağlantı yok — işlem yapılmadı" (sahte başarı yok). Zaman aşımında aynı kimlikle 1 tekrar.
+- Kuyruk farklı bir hesaba asla gönderilmez (hesap uyuşmazlığı → hata durumu).
+
+### Hile / risk değerlendirmesi
+
+| Risk | Önlem | Kalan risk |
+|---|---|---|
+| İstemci altın/can yazar | Kurallar + fonksiyonlar miktar kabul etmez | — |
+| Tekrar (replay) saldırısı | requestId + transaction | — |
+| Cihaz saati ile hediye/can | Sunucu saati | Çevrimdışı görünüm tahmini; sunucu düzeltir |
+| Sahte bölüm tamamlama | Bölüm buluttaki ilerlemede olmalı, bölüm başına 1 kez, saatte en fazla 30 | İlerleme belgesi istemci yazımlı: hileli istemci tüm bölümleri "temizlenmiş" yazıp hesap başına toplam en fazla ~1.750 altın alabilir (hamle doğrulaması yok) |
+| Çevrimdışı kullanımın bildirilmemesi | — | Değiştirilmiş istemci çevrimdışıyken eşyayı tüketip bildirmeyebilir; sunucu bakiyesi artmaz |
+| Saat dilimi oyunu | 20 saat alt sınırı + ofset −12…+14 | Günde bir talebin saati birkaç saat kaydırılabilir |
+
+### Yerel veri migration
+
+İlk `getEconomy` çağrısı (ilerleme buluta yüklendikten sonra) cihazdaki bakiyeyi `legacy` olarak
+gönderir. Sunucu: altın ≤ 200 + 500 + buluttaki bölümlerin ilk tamamlama ödülleri; can ≤ 5;
+her eşya ≤ 10; temizlenmiş bölümler "ödendi" sayılır. Hesap başına bir kez (eşzamanlı iki
+cihazda da tek cüzdan). Cihazdaki eski değerler `econ.legacy` içinde yedek olarak kalır;
+`player_progress_v1` yedeği de korunur.
+
+### Deploy (onaydan sonra; Blaze gerekli)
+
+```bash
+npm --prefix functions test                       # saf kurallar
+firebase emulators:exec --only auth,firestore,functions --project demo-ball-sort-party \
+  "npm --prefix functions run test:emulator && npm --prefix test-rules test"
+firebase deploy --only functions,firestore:rules --project ball-sort-party-dev
+```
+App Check zorlaması: `ENFORCE_APP_CHECK=true` parametresi (varsayılan `false`).
 
 ## App Check
 

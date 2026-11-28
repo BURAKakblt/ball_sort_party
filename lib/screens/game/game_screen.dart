@@ -13,6 +13,7 @@ import '../../core/widgets/game_dialog.dart';
 import '../../core/widgets/resource_chips.dart';
 import '../../data/economy_config.dart';
 import '../../data/player_progress.dart';
+import '../../economy/economy_service.dart';
 import '../../game/engine/failure_monitor.dart';
 import '../../game/engine/game_engine.dart';
 import '../../game/flame/ball_sort_game.dart';
@@ -82,6 +83,19 @@ class _GameScreenState extends State<GameScreen> {
   ({int stars, int coins, int moves})? _result;
 
   PlayerProgress get _progress => AppScope.read(context);
+  EconomyService get _economy => AppScope.economyOf(context);
+
+  /// Buys [item] with coins; shows why when it didn't happen.
+  Future<bool> _buyItem(ShopItem item) async {
+    final outcome = await _economy.buy(item);
+    if (!mounted) return false;
+    if (outcome == EconomyOutcome.success) return true;
+    if (outcome != EconomyOutcome.busy) {
+      _audio.play(Sfx.invalid);
+      showToast(context, economyMessage(outcome));
+    }
+    return false;
+  }
   GameEngine get _engine => _session.engine;
 
   @override
@@ -204,7 +218,7 @@ class _GameScreenState extends State<GameScreen> {
         message: '${EconomyConfig.undoPackSize} geri alma hakkı satın al?',
         price: EconomyConfig.undoPackPrice,
       );
-      if (!ok || !_progress.buyUndoPack()) return;
+      if (!ok || !await _buyItem(ShopItem.undoPack)) return;
       _audio.play(Sfx.purchase);
     }
     _applyUndo();
@@ -234,6 +248,18 @@ class _GameScreenState extends State<GameScreen> {
       price: EconomyConfig.shufflePrice,
     );
     if (!ok) return;
+    if (_progress.serverEconomy) {
+      // Server economy: the purchase lands in the inventory, then it's used.
+      if (!await _buyItem(ShopItem.shuffle)) return;
+      _audio.play(Sfx.purchase);
+      if (_game.shuffle(_random)) {
+        _progress.useShuffle();
+        _closeRescue();
+      } else if (mounted) {
+        showToast(context, 'Karıştırılamadı — karıştırma envantere eklendi');
+      }
+      return;
+    }
     // Coins are only spent if the shuffle actually happens.
     if (_progress.spend(EconomyConfig.shufflePrice, () => _game.shuffle(_random))) {
       _audio.play(Sfx.purchase);
@@ -262,6 +288,16 @@ class _GameScreenState extends State<GameScreen> {
       price: EconomyConfig.extraBottlePrice,
     );
     if (!ok) return;
+    if (_progress.serverEconomy) {
+      if (!await _buyItem(ShopItem.extraBottle)) return;
+      _audio.play(Sfx.purchase);
+      if (_engine.canAddBottle && _game.addExtraBottle()) {
+        _progress.useExtraBottle();
+        _closeRescue();
+        _checkFailure();
+      }
+      return;
+    }
     if (_progress.spend(EconomyConfig.extraBottlePrice, _game.addExtraBottle)) {
       _audio.play(Sfx.purchase);
       _closeRescue();
@@ -282,6 +318,22 @@ class _GameScreenState extends State<GameScreen> {
     if (!ok) return;
     if (_rescueBusy) return;
     _rescueBusy = true;
+    if (_progress.serverEconomy) {
+      // Paid on the server, keyed by this failure: a retry (or a crash
+      // before the board was saved) is never charged twice.
+      final id = _session.rescueRequestId;
+      final outcome = id == null ? EconomyOutcome.failed : await _economy.payRescue(widget.level.number, id);
+      if (!mounted) return;
+      if (outcome == EconomyOutcome.success && _session.applyPaidRescue(_game.addExtraBottle)) {
+        _audio.play(Sfx.purchase);
+        await _afterRescueAction();
+      } else if (outcome != EconomyOutcome.success && outcome != EconomyOutcome.busy) {
+        _audio.play(Sfx.invalid);
+        showToast(context, economyMessage(outcome));
+      }
+      _rescueBusy = false;
+      return;
+    }
     // One atomic, idempotent write: coins + extra bottle + saved board.
     final result = _session.paidRescue(EconomyConfig.rescueWithCoinsPrice, _game.addExtraBottle);
     if (result == PurchaseResult.success) {
@@ -458,6 +510,7 @@ class _GameScreenState extends State<GameScreen> {
                   coins: _result!.coins,
                   moves: _result!.moves,
                   reduceMotion: p.reduceMotion,
+                  coinsPending: p.isRewardPending(widget.level.number),
                   onReplay: _replay,
                 ),
               ),

@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'cloud_backend.dart';
@@ -117,29 +116,4 @@ class FirestoreCloudRepository implements CloudRepository {
       throw _classify(e);
     }
   }
-}
-
-/// Callable Cloud Functions for the server-authoritative economy.
-/// The functions are NOT deployed in phase 1.
-class FunctionsEconomyApi implements EconomyApi {
-  FunctionsEconomyApi(this._functions);
-
-  final FirebaseFunctions _functions;
-
-  Future<Map<String, Object?>> _call(String name, Map<String, Object?> data) async {
-    try {
-      final result = await _functions.httpsCallable(name).call<Map<String, Object?>>(data);
-      return result.data;
-    } on FirebaseFunctionsException catch (e) {
-      throw _classify(e);
-    }
-  }
-
-  @override
-  Future<Map<String, Object?>> claimLevelReward({required int level, required int stars, required String requestId}) =>
-      _call('claimLevelReward', {'level': level, 'stars': stars, 'requestId': requestId});
-
-  @override
-  Future<Map<String, Object?>> purchaseWithCoins({required String itemId, required String requestId}) =>
-      _call('purchaseWithCoins', {'itemId': itemId, 'requestId': requestId});
 }

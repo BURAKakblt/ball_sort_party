@@ -1,0 +1,22 @@
+{
+  "name": "ball-sort-party-functions",
+  "private": true,
+  "description": "Server-authoritative economy for Ball Sort Party (callable Cloud Functions).",
+  "main": "lib/src/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test lib/test/economy.test.js",
+    "test:emulator": "node --test --test-concurrency=1 lib/test/emulator.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}
