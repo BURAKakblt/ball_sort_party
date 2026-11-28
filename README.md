@@ -69,8 +69,8 @@ iOS'ta müzik `ios/Runner/AppDelegate.swift` içindeki küçük `GaplessMusicPlu
 
 ## Bulut kayıt (Firebase)
 
-`ball-sort-party-dev` projesine bağlı (anonim giriş). Oyun çevrimdışı öncelikli çalışır;
-canlı Firestore kuralları deploy edilene kadar ilerleme yalnızca cihazda kalır. Mimari, şema, birleştirme kuralları, güvenlik kuralları ve
+`ball-sort-party-dev` projesine bağlı: anonim giriş, ilerleme ve yıldızlar Firestore'a
+eşitlenir (altın/can yerelde kalır). Oyun çevrimdışı öncelikli çalışır. Mimari, şema, birleştirme kuralları, güvenlik kuralları ve
 kurulum adımları: [docs/cloud/README.md](docs/cloud/README.md).
 
 ## Güvenlik notu

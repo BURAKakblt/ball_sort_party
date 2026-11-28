@@ -1,9 +1,8 @@
 # Ball Sort Party — Bulut kayıt (Aşama 1)
 
 Durum: **`ball-sort-party-dev` projesine bağlı** (Android `com.ballsortparty.ball_sort_party`,
-iOS `com.ballsortparty.ballSortParty`). Anonim giriş gerçek projede çalışıyor.
-Canlı Firestore kuralları henüz deploy edilmedi (`allow read, write: if false`), bu yüzden
-gerçek projede eşitleme `permission-denied` ile reddedilir ve ilerleme cihazda kalır.
+iOS `com.ballsortparty.ballSortParty`). Anonim giriş ve ilerleme eşitlemesi gerçek projede
+çalışıyor; `firestore.rules` dev projesine deploy edildi (2026-11-29).
 Hiçbir yerde sahte "eşitlendi" gösterilmez.
 
 ## Mimari
