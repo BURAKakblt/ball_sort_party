@@ -2,6 +2,8 @@ import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
+import '../firebase_options.dart';
+
 /// How the app talks to Firebase. Chosen at build time:
 ///   flutter run --dart-define=CLOUD=emulator   (local Emulator Suite)
 ///   flutter run --dart-define=CLOUD=off        (force offline-only)
@@ -9,11 +11,17 @@ import 'package:flutter/foundation.dart';
 enum CloudMode { auto, emulator, off }
 
 class CloudConfig {
-  const CloudConfig({required this.mode, required this.emulatorHost, required this.releaseBuild});
+  const CloudConfig({
+    required this.mode,
+    required this.emulatorHost,
+    required this.releaseBuild,
+    this.appCheckDebugToken,
+  });
 
   factory CloudConfig.fromEnvironment() {
     const raw = String.fromEnvironment('CLOUD', defaultValue: 'auto');
     const host = String.fromEnvironment('CLOUD_EMULATOR_HOST');
+    const debugToken = String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
     final mode = CloudMode.values.firstWhere((m) => m.name == raw, orElse: () => CloudMode.auto);
     return CloudConfig(
       mode: mode,
@@ -22,6 +30,7 @@ class CloudConfig {
           ? host
           : (defaultTargetPlatform == TargetPlatform.android ? '10.0.2.2' : 'localhost'),
       releaseBuild: kReleaseMode,
+      appCheckDebugToken: debugToken.isEmpty ? null : debugToken,
     );
   }
 
@@ -29,13 +38,24 @@ class CloudConfig {
   final String emulatorHost;
   final bool releaseBuild;
 
+  /// Optional App Check debug token registered in the console, passed at
+  /// build time (`--dart-define=APP_CHECK_DEBUG_TOKEN=...`) so it survives
+  /// reinstalls. Never committed; ignored in release builds.
+  final String? appCheckDebugToken;
+
   /// Local-only project for the Emulator Suite. The `demo-` prefix tells
   /// Firebase tools it is not a real project: these are NOT credentials and
   /// can't reach any Google server.
   static const demoProjectId = 'demo-ball-sort-party';
-  static const demoOptions = FirebaseOptions(
-    apiKey: 'demo-api-key',
-    appId: '1:000000000000:android:0000000000000000',
+  /// The native iOS SDK validates option formats: the app id hash must match
+  /// the bundle id (so iOS reuses the registered, public iOS app id) and the
+  /// API key must look like a real one (a well-formed placeholder that grants
+  /// nothing). The `demo-` project id keeps every request on the emulators.
+  static FirebaseOptions get demoOptions => FirebaseOptions(
+    apiKey: 'AIzaSyDemoLocalEmulatorOnly000000000000',
+    appId: defaultTargetPlatform == TargetPlatform.iOS
+        ? DefaultFirebaseOptions.ios.appId
+        : '1:000000000000:android:0000000000000000',
     messagingSenderId: '000000000000',
     projectId: demoProjectId,
   );
@@ -56,7 +76,11 @@ class CloudConfig {
           apple: AppleAppAttestWithDeviceCheckFallbackProvider(),
           isDebug: false,
         )
-      : const AppCheckPlan(android: AndroidDebugProvider(), apple: AppleDebugProvider(), isDebug: true);
+      : AppCheckPlan(
+          android: AndroidDebugProvider(debugToken: appCheckDebugToken),
+          apple: AppleDebugProvider(debugToken: appCheckDebugToken),
+          isDebug: true,
+        );
 }
 
 class AppCheckPlan {

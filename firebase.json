@@ -5,9 +5,46 @@
   },
   "emulators": {
     "singleProjectMode": true,
-    "auth": { "port": 9099 },
-    "firestore": { "port": 8080 },
-    "functions": { "port": 5001 },
-    "ui": { "enabled": true, "port": 4000 }
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "functions": {
+      "port": 5001
+    },
+    "ui": {
+      "enabled": true,
+      "port": 4000
+    }
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "ball-sort-party-dev",
+          "appId": "1:513691555435:android:fe00e1bc9a5843f196832e",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "ball-sort-party-dev",
+          "appId": "1:513691555435:ios:a855ae992f52afcb96832e",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "ball-sort-party-dev",
+          "configurations": {
+            "android": "1:513691555435:android:fe00e1bc9a5843f196832e",
+            "ios": "1:513691555435:ios:a855ae992f52afcb96832e"
+          }
+        }
+      }
+    }
   }
 }

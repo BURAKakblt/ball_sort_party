@@ -74,6 +74,7 @@ class SyncService extends ChangeNotifier {
   void _set(SyncStatus s, [String? detail]) {
     _status = s;
     _detail = detail;
+    if (kDebugMode) debugPrint('[sync] ${s.name}${detail == null ? '' : ' — $detail'}');
     notifyListeners();
   }
 
@@ -113,6 +114,7 @@ class SyncService extends ChangeNotifier {
     _set(SyncStatus.syncing, 'Eşitleniyor…');
     try {
       final user = auth.currentUser ?? await auth.signInAnonymously();
+      if (kDebugMode) debugPrint('[sync] signed in uid=${user.uid} anonymous=${user.isAnonymous}');
       final merge = ProgressMerge(PlayerProgress.currentLevelSigs);
       final merged = await repo.mergeAndSave(user.uid, progress.exportCloudProgress(), merge.merge);
       _applying = true;
@@ -130,6 +132,7 @@ class SyncService extends ChangeNotifier {
       _scheduleRetry();
       return SyncResult.offline;
     } catch (e) {
+      if (kDebugMode) debugPrint('[sync] failed: $e');
       outbox.recordFailure(_now().millisecondsSinceEpoch, '$e');
       _set(SyncStatus.error, 'Eşitleme hatası — ilerleme cihazda güvende');
       _scheduleRetry();

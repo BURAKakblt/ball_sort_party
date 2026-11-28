@@ -40,19 +40,30 @@ Future<void> startCloud(
   }
   sync.markConnecting();
   try {
-    await Firebase.initializeApp(options: options);
+    final FirebaseAuth auth;
+    final FirebaseFirestore db;
     if (config.mode != CloudMode.emulator) {
+      // On iOS the native SDK may already have created [DEFAULT] from
+      // GoogleService-Info.plist; reuse it instead of failing as duplicate.
+      final app = Firebase.apps.isNotEmpty ? Firebase.app() : await Firebase.initializeApp(options: options);
       // Emulators don't enforce App Check; real projects always get it.
       final plan = config.appCheck;
-      await FirebaseAppCheck.instance.activate(providerAndroid: plan.android, providerApple: plan.apple);
+      await FirebaseAppCheck.instanceFor(app: app).activate(providerAndroid: plan.android, providerApple: plan.apple);
+      auth = FirebaseAuth.instanceFor(app: app);
+      db = FirebaseFirestore.instanceFor(app: app);
     } else {
-      await FirebaseAuth.instance.useAuthEmulator(config.emulatorHost, CloudConfig.authPort);
-      FirebaseFirestore.instance.useFirestoreEmulator(config.emulatorHost, CloudConfig.firestorePort);
-      FirebaseFunctions.instance.useFunctionsEmulator(config.emulatorHost, CloudConfig.functionsPort);
+      // A separate named app for the demo project, so the emulator build can
+      // never fall back to the real project configured in [DEFAULT].
+      final app = await Firebase.initializeApp(name: CloudConfig.demoProjectId, options: options);
+      auth = FirebaseAuth.instanceFor(app: app);
+      db = FirebaseFirestore.instanceFor(app: app);
+      await auth.useAuthEmulator(config.emulatorHost, CloudConfig.authPort);
+      db.useFirestoreEmulator(config.emulatorHost, CloudConfig.firestorePort);
+      FirebaseFunctions.instanceFor(app: app).useFunctionsEmulator(config.emulatorHost, CloudConfig.functionsPort);
     }
     await sync.attach(
-      auth: FirebaseAuthService(FirebaseAuth.instance),
-      repo: FirestoreCloudRepository(FirebaseFirestore.instance, levelCount: kLevels.length),
+      auth: FirebaseAuthService(auth),
+      repo: FirestoreCloudRepository(db, levelCount: kLevels.length),
     );
   } catch (e) {
     debugPrint('Cloud start failed: $e');

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "513691555435",
+    "project_id": "ball-sort-party-dev",
+    "storage_bucket": "ball-sort-party-dev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:513691555435:android:fe00e1bc9a5843f196832e",
+        "android_client_info": {
+          "package_name": "com.ballsortparty.ball_sort_party"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDr9KAqbKA7Qltlhm-zeZuvWzxA0WLHS7I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -13,6 +13,7 @@ import 'package:ball_sort_party/game/engine/failure_monitor.dart';
 import 'package:ball_sort_party/game/levels/level_data.dart';
 import 'package:ball_sort_party/game/session/level_session.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../data/persistence_test.dart' show MemoryStore;
@@ -95,13 +96,16 @@ void main() {
       final d = Device(clock);
       d.clear(1, 3);
       final coins = d.progress.coins;
-      await startCloud(d.sync, const CloudConfig(mode: CloudMode.auto, emulatorHost: 'localhost', releaseBuild: false));
+      await startCloud(
+        d.sync,
+        const CloudConfig(mode: CloudMode.auto, emulatorHost: 'localhost', releaseBuild: false),
+        readOptions: () => throw UnsupportedError('not configured'),
+      );
       expect(d.sync.status, SyncStatus.notConfigured);
       expect(d.sync.detail, contains('bağlı değil'));
       expect(await d.sync.syncNow(force: true), SyncResult.notConfigured);
       expect(d.progress.coins, coins);
       expect(d.progress.starsFor(1), 3);
-      expect(() => DefaultFirebaseOptions.currentPlatform, throwsUnsupportedError);
     });
 
     test('CLOUD=off keeps everything offline', () async {
@@ -295,6 +299,36 @@ void main() {
       expect(prod.appCheck.isDebug, isFalse);
       expect(prod.appCheck.android, isA<AndroidPlayIntegrityProvider>());
       expect(prod.appCheck.apple, isA<AppleAppAttestWithDeviceCheckFallbackProvider>());
+    });
+
+    test('a debug token from --dart-define reaches both debug providers', () {
+      const cfg = CloudConfig(mode: CloudMode.auto, emulatorHost: 'h', releaseBuild: false, appCheckDebugToken: 't');
+      expect((cfg.appCheck.android as AndroidDebugProvider).debugToken, 't');
+      expect((cfg.appCheck.apple as AppleDebugProvider).debugToken, 't');
+    });
+  });
+
+  group('Firebase projects', () {
+    test('the real build is wired to the dev project only', () {
+      expect(DefaultFirebaseOptions.android.projectId, 'ball-sort-party-dev');
+      expect(DefaultFirebaseOptions.ios.projectId, 'ball-sort-party-dev');
+      expect(DefaultFirebaseOptions.ios.iosBundleId, 'com.ballsortparty.ballSortParty');
+    });
+
+    test('emulator options stay on the demo project and pass native iOS validation', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        final o = CloudConfig.demoOptions;
+        expect(o.projectId, startsWith('demo-'));
+        // FirebaseInstallations aborts the app unless the key is 39 chars starting with "A".
+        expect(o.apiKey, hasLength(39));
+        expect(o.apiKey, startsWith('A'));
+        expect(o.apiKey, isNot(DefaultFirebaseOptions.ios.apiKey));
+        // FIRApp aborts unless the app id hash matches the bundle id.
+        expect(o.appId, DefaultFirebaseOptions.ios.appId);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   });
 }

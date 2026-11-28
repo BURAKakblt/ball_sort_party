@@ -1,7 +1,9 @@
 # Ball Sort Party — Bulut kayıt (Aşama 1)
 
-Durum: **istemci altyapısı hazır, Firebase projesi bağlı değil.** Uygulama şu an
-tamamen çevrimdışı çalışır; Ayarlar → Bulut Kayıt "Yapılandırılmadı" gösterir.
+Durum: **`ball-sort-party-dev` projesine bağlı** (Android `com.ballsortparty.ball_sort_party`,
+iOS `com.ballsortparty.ballSortParty`). Anonim giriş gerçek projede çalışıyor.
+Canlı Firestore kuralları henüz deploy edilmedi (`allow read, write: if false`), bu yüzden
+gerçek projede eşitleme `permission-denied` ile reddedilir ve ilerleme cihazda kalır.
 Hiçbir yerde sahte "eşitlendi" gösterilmez.
 
 ## Mimari
@@ -27,7 +29,7 @@ cloud_bootstrap.dart: Firebase init, App Check, emülatörler; hata → "yapıla
 | `lib/cloud/firebase_backend.dart` | Firebase uygulamaları |
 | `lib/cloud/cloud_config.dart` | Mod (auto/emulator/off), App Check debug ↔ production |
 | `lib/cloud/cloud_bootstrap.dart` | Başlatma; asla oyunu engellemez |
-| `lib/firebase_options.dart` | **Yer tutucu** — `flutterfire configure` üzerine yazar |
+| `lib/firebase_options.dart` | `flutterfire configure` çıktısı (yalnızca herkese açık kimlikler) |
 | `firestore.rules`, `firebase.json`, `test-rules/` | Kurallar, emülatör, kural testleri |
 
 ## Firestore şeması
@@ -71,9 +73,20 @@ yereldir (cihaz değişince taşınmaz). `EconomyApi` sözleşmesi hazır:
 
 ## App Check
 
-- Debug derleme + emülatör: Debug sağlayıcı (konsola debug token kaydedilir).
+- Debug derleme + emülatör: Debug sağlayıcı. İlk açılışta cihaz log'una bir debug token
+  yazılır; Console → App Check → uygulama → *Manage debug tokens* ile kaydedin. Kurulumlar
+  arasında sabit kalması için: `flutter run --dart-define=APP_CHECK_DEBUG_TOKEN=<token>`.
+  Token gizlidir, repoya eklenmez.
 - Release derleme: Android Play Integrity, iOS App Attest (+DeviceCheck yedeği).
 - Emülatör modunda App Check etkinleştirilmez (emülatörler zorlamaz).
+
+**Enforcement kapalı.** Kayıtlı token'lar ve gerçek trafik doğrulandıktan sonra açılmalı.
+
+## Kural deploy (yalnızca dev projesi, onaydan sonra)
+
+```bash
+firebase deploy --only firestore:rules --project ball-sort-party-dev
+```
 
 ## Yerel geliştirme (Emulator Suite) — gerçek proje gerekmez
 
@@ -87,7 +100,9 @@ firebase emulators:exec --only firestore --project demo-ball-sort-party "npm --p
 ```
 
 `demo-` önekli proje kimliği gerçek bir proje değildir; uygulamadaki `demoOptions`
-yalnızca yerel emülatöre bağlanır, kimlik bilgisi değildir.
+ayrı, isimli bir Firebase uygulamasıyla yalnızca yerel emülatöre bağlanır (iOS'ta yerel
+SDK'nın `[DEFAULT]` uygulamayı gerçek projeyle kurmasından etkilenmez). iOS SDK biçim
+doğruladığı için API anahtarı biçime uygun bir yer tutucudur, app id kayıtlı iOS app id'sidir.
 
 ## Bilinen sınırlar
 
@@ -97,4 +112,5 @@ yalnızca yerel emülatöre bağlanır, kimlik bilgisi değildir.
 - Kurallar haritadaki her yıldız değerini tek tek doğrulayamaz (döngü yok); bozuk
   değerler istemcide reddedilir ve ekonomiyi etkilemez.
 - Firestore transaction'ı ağ ister; çevrimdışıyken değişiklikler yerelde bekler ve
-  bağlantı gelince gönderilir.
+  bağlantı gelince gönderilir. Ağ dinleyicisi yok: yeniden deneme üstel geri çekilmeyle
+  (5 sn → en fazla 5 dk), yerel değişiklikte veya uygulama yeniden açılınca olur.

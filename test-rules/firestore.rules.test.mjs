@@ -86,3 +86,31 @@ test('profile and unknown collections are closed', async () => {
   await assertFails(setDoc(doc(db('alice'), 'leaderboard/alice'), { score: 1 }));
   await assertFails(getDoc(doc(db('alice'), 'users/alice/secret/x')));
 });
+
+test('signed-out clients can neither read nor write progress', async () => {
+  await assertFails(setDoc(doc(db(null), 'users/alice/progress/main'), progress()));
+  await assertFails(getDoc(doc(db(null), 'users/alice')));
+});
+
+test('economy fields cannot be added on update either', async () => {
+  await assertSucceeds(setDoc(progressDoc('alice'), progress()));
+  await assertFails(updateDoc(progressDoc('alice'), { coins: 999999, serverUpdatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(progressDoc('alice'), { lives: 99, serverUpdatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(progressDoc('alice'), { items: { extraBottle: 99 }, serverUpdatedAt: serverTimestamp() }));
+});
+
+test('another player cannot touch someone else\'s profile, economy or purchases', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users/alice'), { createdAt: 1 });
+    await setDoc(doc(ctx.firestore(), 'users/alice/purchases/p1'), { sku: 'coins_1000' });
+  });
+  await assertFails(getDoc(doc(db('bob'), 'users/alice')));
+  await assertFails(getDoc(doc(db('bob'), 'users/alice/purchases/p1')));
+  await assertFails(setDoc(doc(db('bob'), 'users/alice/economy/state'), { coins: 0, lives: 0 }));
+  await assertFails(updateDoc(progressDoc('bob', 'alice'), { unlockedLevel: 51 }));
+  await assertFails(deleteDoc(doc(db('bob'), 'users/alice/purchases/p1')));
+});
+
+test('oversized device id is rejected', async () => {
+  await assertFails(setDoc(progressDoc('alice'), progress({ deviceId: 'x'.repeat(65) })));
+});
