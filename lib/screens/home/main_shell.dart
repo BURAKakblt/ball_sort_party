@@ -6,6 +6,8 @@ import '../../app.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/backgrounds.dart';
+import '../../core/widgets/game_dialog.dart';
+import '../../economy/economy_service.dart';
 import '../../core/widgets/pressable.dart';
 import '../collection/collection_screen.dart';
 import '../levels/levels_screen.dart';
@@ -24,6 +26,32 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   ShellTab _tab = ShellTab.home;
+  EconomyService? _economy;
+  bool _accountDialogShown = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final economy = AppScope.economyOf(context);
+    if (!identical(economy, _economy)) {
+      _economy?.removeListener(_onEconomy);
+      _economy = economy..addListener(_onEconomy);
+    }
+  }
+
+  @override
+  void dispose() {
+    _economy?.removeListener(_onEconomy);
+    super.dispose();
+  }
+
+  /// Tells the player once per session that their guest account is gone.
+  void _onEconomy() {
+    final e = _economy;
+    if (e == null || e.status != EconomyStatus.accountChanged || _accountDialogShown || !mounted) return;
+    _accountDialogShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => showAccountChangedDialog(context, e));
+  }
 
   void _select(ShellTab tab) {
     if (tab == _tab) return;
@@ -202,4 +230,24 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Explains that the guest account is no longer valid and lets the player
+/// continue with the new one (or decide later in Settings).
+Future<void> showAccountChangedDialog(BuildContext context, EconomyService economy) async {
+  final go = await showGameDialog<bool>(
+    context,
+    title: 'HESAP DEĞİŞTİ',
+    message: '${economy.detail ?? ''}\n\nYeni misafir hesapla devam edersen başlangıç bakiyesiyle '
+        'başlarsın. Eski hesabın bilgileri bu cihazda saklanır; Apple/Google hesabı bağlama '
+        'geldiğinde kurtarma için kullanılabilir.',
+    actions: const [
+      DialogAction('YENİ HESAPLA DEVAM ET', true, palette: ButtonPalette.gold),
+      DialogAction('SONRA', false, palette: ButtonPalette.navy),
+    ],
+  );
+  if (go != true || !context.mounted) return;
+  final outcome = await economy.continueWithNewAccount();
+  if (!context.mounted) return;
+  showToast(context, outcome == EconomyOutcome.success ? 'Yeni hesapla devam ediliyor' : economyMessage(outcome));
 }

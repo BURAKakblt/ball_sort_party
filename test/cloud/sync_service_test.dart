@@ -25,6 +25,9 @@ class FakeCloud implements CloudRepository {
   Exception? failWith;
   int writes = 0;
 
+  /// Accounts that were deleted: every request for them is refused.
+  final Set<String> deleted = {};
+
   Map<String, dynamic>? doc(String uid) =>
       docs[uid] == null ? null : jsonDecode(docs[uid]!) as Map<String, dynamic>;
 
@@ -36,6 +39,7 @@ class FakeCloud implements CloudRepository {
   ) async {
     final f = failWith;
     if (f != null) throw f;
+    if (deleted.contains(uid)) throw const PermanentCloudError('cloud_firestore/permission-denied');
     final remote = docs[uid] == null
         ? CloudProgress.empty
         : CloudProgress.fromJson(jsonDecode(docs[uid]!), levelCount: kLevels.length);
@@ -63,6 +67,17 @@ class FakeAuth implements AuthService {
 
   @override
   Future<LinkOutcome> link(AccountProvider provider) async => LinkOutcome.notAvailable;
+
+  /// Set to a new uid to simulate a deleted account being replaced.
+  String? replacement;
+
+  @override
+  Future<CloudUser?> replaceIfInvalid() async {
+    final next = replacement;
+    if (next == null) return null;
+    replacement = null;
+    return _user = CloudUser(uid: next, isAnonymous: true);
+  }
 }
 
 /// One "device": its own local store, progress and sync service.
@@ -282,6 +297,36 @@ void main() {
       expect(d.progress.starsFor(1), 2);
       expect(d.progress.unlockedLevel, 2);
       expect(d.progress.coins, lessThan(999999), reason: 'cloud economy fields are never read');
+    });
+  });
+
+  group('deleted guest account', () {
+    test('is replaced once; local progress kept and uploaded to the new account', () async {
+      final d = Device(clock);
+      d.clear(1, 3);
+      final auth = FakeAuth('old');
+      await d.sync.attach(auth: auth, repo: cloud);
+      expect(cloud.doc('old'), isNotNull);
+
+      cloud.deleted.add('old');
+      auth.replacement = 'new';
+      d.clear(2, 2);
+      expect(await d.sync.syncNow(force: true), SyncResult.synced);
+      expect(d.sync.user?.uid, 'new');
+      expect(d.sync.accountNotice, contains('artık geçerli değil'));
+      expect(d.progress.starsFor(1), 3);
+      expect(d.progress.starsFor(2), 2);
+      expect((cloud.doc('new')!['levels'] as Map).keys, containsAll(['1', '2']));
+    });
+
+    test('a failure that is not about the account does not replace it', () async {
+      final d = Device(clock);
+      final auth = FakeAuth('same');
+      await d.sync.attach(auth: auth, repo: cloud);
+      cloud.failWith = const PermanentCloudError('cloud_firestore/invalid-argument');
+      expect(await d.sync.syncNow(force: true), SyncResult.failed);
+      expect(d.sync.user?.uid, 'same');
+      expect(d.sync.accountNotice, isNull);
     });
   });
 

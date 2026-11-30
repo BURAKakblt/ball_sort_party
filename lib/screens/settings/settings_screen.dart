@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../home/main_shell.dart';
 import '../../economy/economy_service.dart';
 import '../../app.dart';
 import '../../audio/audio_service.dart';
@@ -302,6 +303,10 @@ class _CloudSaveCard extends StatelessWidget {
                     ),
                 ],
               ),
+              if (sync.accountNotice != null) ...[
+                const SizedBox(height: 6),
+                Text(sync.accountNotice!, style: AppText.body.copyWith(fontSize: 13, color: AppColors.gold)),
+              ],
               if (sync.detail != null) ...[
                 const SizedBox(height: 6),
                 Text(sync.detail!, style: AppText.body.copyWith(fontSize: 13)),
@@ -356,12 +361,24 @@ class _EconomyStatusLine extends StatelessWidget {
         final lines = [
           where,
           if (economy.detail != null && economy.status != EconomyStatus.online) economy.detail!,
+          if (p.serverWallet case final w? when w.escrowCoins > 0)
+            '${w.escrowCoins} taşınan altın emanette: her günlük ödülle 100 altın açılır',
           if (p.pendingRewardCoins > 0) '${p.pendingRewardCoins} altın ödül onay bekliyor',
           if (economy.pendingOps > 0) '${economy.pendingOps} işlem sunucuya gönderilmeyi bekliyor',
         ];
         return Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(lines.join('\n'), style: AppText.body.copyWith(fontSize: 13)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(lines.join('\n'), style: AppText.body.copyWith(fontSize: 13)),
+              if (economy.status == EconomyStatus.accountChanged)
+                TextButton(
+                  onPressed: () => showAccountChangedDialog(context, economy),
+                  child: const Text('Hesap sorununu çöz'),
+                ),
+            ],
+          ),
         );
       },
     );

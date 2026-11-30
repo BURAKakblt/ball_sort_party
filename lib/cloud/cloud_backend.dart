@@ -38,6 +38,13 @@ abstract interface class AuthService {
   /// Upgrades the anonymous player to a permanent account (same uid, so
   /// the cloud save is kept).
   Future<LinkOutcome> link(AccountProvider provider);
+
+  /// Checks that the signed-in account still exists on the server. If it was
+  /// deleted (or its session can't be refreshed any more), signs in a NEW
+  /// guest account and returns it — the old account's cloud data is NOT
+  /// carried over. Returns null when the account is fine. Throws
+  /// [PermanentCloudError] for a disabled account (never replaced).
+  Future<CloudUser?> replaceIfInvalid();
 }
 
 /// Error from the backend that is worth retrying later (offline, timeout,

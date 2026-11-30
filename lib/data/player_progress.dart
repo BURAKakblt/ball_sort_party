@@ -112,6 +112,7 @@ class PlayerProgress extends ChangeNotifier {
 
   /// Local balances at the moment of switching to the server (backup).
   Map<String, dynamic>? _legacyWallet;
+  late List<Map<String, dynamic>> _archived;
   int _opCounter = 0;
 
   // Settings.
@@ -337,7 +338,7 @@ class PlayerProgress extends ChangeNotifier {
 
   /// Records a win. Coins are paid only on the first clear of a level.
   /// Clears any saved / FAILED attempt for it. Returns the coins awarded.
-  int completeLevel(int level, int stars) {
+  int completeLevel(int level, int stars, {String? proof}) {
     stars = stars.clamp(1, 3);
     final firstClear = !isCleared(level);
     // Legacy records (earned on an older layout) are replaced; current ones
@@ -352,7 +353,16 @@ class PlayerProgress extends ChangeNotifier {
     if (serverEconomy) {
       // Paid by the server once it validates the clear (queued; works offline).
       if (reward > 0 && !_wallet!.rewardedLevels.contains(level) && !isRewardPending(level)) {
-        _pendingOps.add(EconomyOp.levelReward(newRequestId('lvl$level'), level, stars, reward));
+        _pendingOps.add(
+          EconomyOp.levelReward(
+            newRequestId('lvl$level'),
+            level,
+            stars,
+            reward,
+            proof: proof,
+            issuedAtMs: _now().millisecondsSinceEpoch,
+          ),
+        );
       } else {
         reward = 0;
       }
@@ -572,6 +582,39 @@ class PlayerProgress extends ChangeNotifier {
   /// The pre-server local balances, kept as a backup after the switch.
   Map<String, dynamic>? get legacyWalletBackup => _legacyWallet;
 
+  /// The local balances may be imported by the server at most ONCE, into
+  /// the first account; never again (e.g. into a replacement account).
+  bool get legacyImportUsed => _legacyWallet != null;
+
+  /// Server economies of accounts this device can no longer use (deleted or
+  /// replaced guest accounts), kept for a future recovery — newest last.
+  List<Map<String, dynamic>> get archivedEconomies => List.unmodifiable(_archived);
+
+  /// Moves the current server economy (uid, last wallet, ops never sent) to
+  /// [archivedEconomies] and switches to [wallet] of account [uid]. Nothing
+  /// from the old account is transferred: that would need the server to
+  /// verify ownership (see docs: account recovery).
+  void replaceServerAccount(String uid, ServerWallet wallet, {required String reason}) {
+    transaction(() {
+      if (_wallet != null) {
+        _archived.add({
+          'uid': _walletUid,
+          'wallet': _wallet!.toJson(),
+          'pending': [for (final o in _pendingOps) o.toJson()],
+          'reason': reason,
+          'archivedAtMs': _now().millisecondsSinceEpoch,
+        });
+        if (_archived.length > 5) _archived.removeAt(0);
+      }
+      _pendingOps.clear();
+      _walletUid = uid;
+      _wallet = wallet;
+      _walletOffsetMs = wallet.serverNowMs - _now().millisecondsSinceEpoch;
+      _recomputeFromWallet();
+      _commit();
+    });
+  }
+
   /// Unique, server-safe id ([A-Za-z0-9_.:-]) for an economy request.
   String newRequestId(String prefix) {
     final r = Random.secure().nextInt(1 << 32).toRadixString(16);
@@ -624,7 +667,9 @@ class PlayerProgress extends ChangeNotifier {
   }
 
   void _consumed(Consumable kind) {
-    if (serverEconomy) _pendingOps.add(EconomyOp.consume(newRequestId('use'), kind));
+    if (serverEconomy) {
+      _pendingOps.add(EconomyOp.consume(newRequestId('use'), kind, issuedAtMs: _now().millisecondsSinceEpoch));
+    }
   }
 
   /// Visible balances = server wallet − uses the server hasn't seen yet.
@@ -740,6 +785,10 @@ class PlayerProgress extends ChangeNotifier {
         for (final o in (econ?['pending'] is List ? econ!['pending'] as List : const [])) ?EconomyOp.fromJson(o),
     ];
     _legacyWallet = econ?['legacy'] is Map ? Map<String, dynamic>.from(econ!['legacy'] as Map) : null;
+    _archived = [
+      for (final a in (econ?['archived'] is List ? econ!['archived'] as List : const []))
+        if (a is Map) Map<String, dynamic>.from(a),
+    ];
     soundOn = pick<bool>('sound') ?? true;
     musicOn = pick<bool>('music') ?? true;
     sfxVolume = readVol('sfxVolume');
@@ -809,6 +858,7 @@ class PlayerProgress extends ChangeNotifier {
             'offsetMs': _walletOffsetMs,
             'pending': [for (final o in _pendingOps) o.toJson()],
             'legacy': _legacyWallet,
+            if (_archived.isNotEmpty) 'archived': _archived,
           },
       };
 

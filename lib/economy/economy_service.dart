@@ -8,6 +8,7 @@ import '../cloud/sync_outbox.dart';
 import '../data/gift_config.dart';
 import '../data/player_progress.dart';
 import 'economy_backend.dart';
+import 'wallet.dart';
 
 /// Coin shop items (ids match functions/src/index.ts `SHOP_ITEMS`).
 enum ShopItem { oneLife, lifeRefill, extraBottle, shuffle, undoPack }
@@ -27,6 +28,9 @@ enum EconomyOutcome {
 
   /// Another economy request is still running (double tap); ignored.
   busy,
+
+  /// Too many requests; nothing happened. See [EconomyService.retryAfter].
+  rateLimited,
   failed,
 }
 
@@ -38,6 +42,11 @@ enum EconomyStatus {
 
   /// Server economy, currently unreachable: play continues, uses are queued.
   offline,
+
+  /// The guest account that owns this device's server wallet is gone (deleted
+  /// or replaced). Nothing is sent until the player chooses to continue with
+  /// the new account ([EconomyService.continueWithNewAccount]).
+  accountChanged,
   error,
 }
 
@@ -71,6 +80,14 @@ class EconomyService extends ChangeNotifier {
   bool _requesting = false;
   int _failures = 0;
   Timer? _timer;
+  Duration? _retryAfter;
+
+  /// The account the device is signed in with when it differs from the one
+  /// owning the stored server wallet ([EconomyStatus.accountChanged]).
+  ({EconomyBackend backend, String uid})? _newAccount;
+
+  /// After a rate-limited request: when the server accepts requests again.
+  Duration? get retryAfter => _retryAfter;
 
   bool get isServer => progress.serverEconomy;
 
@@ -97,9 +114,15 @@ class EconomyService extends ChangeNotifier {
     // Never send one account's queued ops (or purchases) to another account.
     if (isServer && progress.serverEconomyUid != uid) {
       _backend = null;
-      _set(EconomyStatus.error, 'Kayıtlı ekonomi başka bir hesaba ait — işlemler gönderilmedi');
+      _newAccount = (backend: backend, uid: uid);
+      _set(
+        EconomyStatus.accountChanged,
+        'Önceki misafir hesabın artık geçerli değil. Sunucudaki eski bakiyen bu hesaba taşınamaz; '
+        'bölüm ilerlemen ve yıldızların korunur.',
+      );
       return;
     }
+    _newAccount = null;
     _backend = backend;
     _uid = uid;
     return connect(progressSynced: progressSynced);
@@ -112,7 +135,10 @@ class EconomyService extends ChangeNotifier {
       if (!progressSynced) return;
       _set(EconomyStatus.connecting, 'Sunucu ekonomisine bağlanıyor…');
       try {
-        final reply = await b.getEconomy(legacy: progress.legacyWalletForMigration());
+        // The local balances can be imported only once, into the first account.
+        final reply = await b.getEconomy(
+          legacy: progress.legacyImportUsed ? null : progress.legacyWalletForMigration(),
+        );
         progress.enterServerEconomy(uid, reply.wallet);
         _set(EconomyStatus.online, reply.created ? 'Bakiyen sunucuya taşındı' : null);
       } on EconomyUnavailable {
@@ -130,6 +156,30 @@ class EconomyService extends ChangeNotifier {
       }
     }
     await flush();
+  }
+
+  /// [EconomyStatus.accountChanged] → the player chose to go on with the new
+  /// guest account. Its wallet comes from the server (a fresh one, without
+  /// importing anything: the old balances belong to another account). The
+  /// old account's wallet and unsent ops are archived on the device for a
+  /// future verified recovery (account linking / support), never deleted.
+  Future<EconomyOutcome> continueWithNewAccount() async {
+    final next = _newAccount;
+    if (next == null) return EconomyOutcome.failed;
+    try {
+      final reply = await next.backend.getEconomy();
+      progress.replaceServerAccount(next.uid, reply.wallet, reason: 'account-replaced');
+      _newAccount = null;
+      _backend = next.backend;
+      _uid = next.uid;
+      _set(EconomyStatus.online, 'Yeni misafir hesapla devam ediliyor');
+      return EconomyOutcome.success;
+    } on TransientCloudError {
+      return EconomyOutcome.offline;
+    } catch (e) {
+      debugPrint('[economy] account switch failed: $e');
+      return EconomyOutcome.failed;
+    }
   }
 
   /// Refreshes the wallet from the server (e.g. when the app resumes).
@@ -169,21 +219,23 @@ class EconomyService extends ChangeNotifier {
     _flushing = true;
     var waiting = false;
     try {
-      for (var i = 0; i < ops.length; i += 50) {
-        final chunk = ops.sublist(i, min(ops.length, i + 50));
+      Duration? wait;
+      for (final chunk in chunkOps(ops)) {
         final reply = await b.syncOps(chunk);
         final resolved = {
           for (final op in chunk)
             if (reply.statuses[op.requestId] case final s? when s != OpStatus.retry) op.requestId,
         };
         waiting |= resolved.length < chunk.length;
+        if (reply.retryAfter case final w?) wait = wait == null || w < wait ? w : wait;
         progress.applyServerWallet(reply.wallet, resolved: resolved);
       }
       _failures = 0;
-      _set(EconomyStatus.online, waiting ? 'Bazı ödüller ilerleme eşitlenince onaylanacak' : null);
-      // Rewards waiting for the progress upload are retried after the next
-      // sync (onProgressSynced) or, at the latest, after this delay.
-      if (waiting && autoFlush) _schedule(const Duration(seconds: 30));
+      _set(EconomyStatus.online, waiting ? 'Bazı ödüller sınır nedeniyle daha sonra onaylanacak' : null);
+      // Rate-limited ops: try again when the server's window reopens.
+      if (waiting && autoFlush) {
+        _schedule(wait == null || wait < const Duration(seconds: 30) ? const Duration(seconds: 30) : wait);
+      }
     } on TransientCloudError {
       _failures++;
       _set(EconomyStatus.offline, 'Çevrimdışı — kullanımlar ve ödüller cihazda bekliyor');
@@ -230,7 +282,9 @@ class EconomyService extends ChangeNotifier {
         return EconomyOutcome.success;
       } on EconomyRefused catch (e) {
         if (e.wallet != null) progress.applyServerWallet(e.wallet!);
+        _retryAfter = e.retryAfter;
         return switch (e.reason) {
+          'rate-limited' => EconomyOutcome.rateLimited,
           'insufficient-coins' => EconomyOutcome.insufficientCoins,
           'not-applicable' || 'out-of-stock' => EconomyOutcome.notApplicable,
           'cooldown' || 'already-claimed' => EconomyOutcome.notYet,
@@ -318,5 +372,26 @@ String economyMessage(EconomyOutcome o) => switch (o) {
   EconomyOutcome.notYet => 'Henüz hazır değil',
   EconomyOutcome.offline => 'Bağlantı yok — işlem yapılmadı, altın harcanmadı',
   EconomyOutcome.busy => 'İşlem sürüyor…',
+  EconomyOutcome.rateLimited => 'Çok fazla işlem — biraz bekleyip tekrar dene',
   EconomyOutcome.failed => 'İşlem tamamlanamadı — altın harcanmadı',
 };
+
+/// Splits queued ops into server calls: at most 50 ops and 60 KB of solution
+/// records per call (the server refuses more).
+List<List<EconomyOp>> chunkOps(List<EconomyOp> ops, {int maxOps = 50, int maxProofChars = 60 * 1024}) {
+  final out = <List<EconomyOp>>[];
+  var current = <EconomyOp>[];
+  var chars = 0;
+  for (final op in ops) {
+    final size = op.proof?.length ?? 0;
+    if (current.isNotEmpty && (current.length >= maxOps || chars + size > maxProofChars)) {
+      out.add(current);
+      current = [];
+      chars = 0;
+    }
+    current.add(op);
+    chars += size;
+  }
+  if (current.isNotEmpty) out.add(current);
+  return out;
+}

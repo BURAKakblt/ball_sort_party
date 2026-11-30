@@ -59,6 +59,11 @@ class SyncService extends ChangeNotifier {
   String? _detail = 'Firebase projesi bağlı değil';
   bool _applying = false;
   bool _running = false;
+  bool _recovering = false;
+
+  /// Set when the guest account had to be replaced (it was deleted): shown to
+  /// the player. Local progress is kept and uploaded to the new account.
+  String? accountNotice;
   Timer? _timer;
 
   SyncStatus get status => _status;
@@ -133,6 +138,27 @@ class SyncService extends ChangeNotifier {
       return SyncResult.offline;
     } catch (e) {
       if (kDebugMode) debugPrint('[sync] failed: $e');
+      // A deleted guest account fails every request: replace it once and
+      // retry, instead of staying in an error state forever.
+      if (!_recovering) {
+        CloudUser? replaced;
+        try {
+          replaced = await auth.replaceIfInvalid();
+        } catch (re) {
+          if (kDebugMode) debugPrint('[sync] account check failed: $re');
+        }
+        if (replaced != null) {
+          accountNotice = 'Önceki misafir hesabın artık geçerli değil; yeni bir misafir hesap açıldı. '
+              'Bu cihazdaki ilerlemen korundu ve yeni hesaba yüklendi.';
+          _running = false;
+          _recovering = true;
+          try {
+            return await syncNow(force: true);
+          } finally {
+            _recovering = false;
+          }
+        }
+      }
       outbox.recordFailure(_now().millisecondsSinceEpoch, '$e');
       _set(SyncStatus.error, 'Eşitleme hatası — ilerleme cihazda güvende');
       _scheduleRetry();

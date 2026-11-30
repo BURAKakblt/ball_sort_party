@@ -26,10 +26,13 @@ enum OpStatus {
 }
 
 class SyncOpsReply {
-  const SyncOpsReply({required this.wallet, required this.statuses});
+  const SyncOpsReply({required this.wallet, required this.statuses, this.retryAfter});
 
   final ServerWallet wallet;
   final Map<String, OpStatus> statuses;
+
+  /// Earliest time a `retry` op may succeed (rate limit), when known.
+  final Duration? retryAfter;
 }
 
 class WalletReply {
@@ -44,12 +47,15 @@ class WalletReply {
 /// The server refused the operation; nothing was changed. [wallet] is the
 /// server's current wallet when it sent one.
 class EconomyRefused implements Exception {
-  const EconomyRefused(this.reason, [this.wallet]);
+  const EconomyRefused(this.reason, [this.wallet, this.retryAfter]);
 
   /// insufficient-coins, not-applicable, cooldown, already-claimed,
-  /// out-of-stock, not-initialized, …
+  /// out-of-stock, not-initialized, rate-limited, expired, …
   final String reason;
   final ServerWallet? wallet;
+
+  /// For rate-limited: when to try again.
+  final Duration? retryAfter;
 
   @override
   String toString() => 'EconomyRefused: $reason';

@@ -11,22 +11,47 @@
 //      never charged or rewarded twice (also across devices and concurrent
 //      retries; a requestId reused for a different operation is refused).
 //
+//   5. is rate limited per player and operation type (economy.ts RATE_LIMITS);
+//      replays of a processed requestId are answered before any limit.
+//
+// Retention: idempotency records and ledger entries carry `expireAt`
+// (TTL policy, 90 days). Requests older than 30 days are refused, so a retry
+// never outlives its record; level rewards, daily claims and gifts are also
+// deduplicated by permanent wallet fields (rewardedLevels, dailyDay, giftAtMs).
+// Purchases/entitlements (users/{uid}/purchases) never get `expireAt`.
+//
 // Data (server-only writes, see firestore.rules):
 //   users/{uid}/economy/state              wallet
 //   users/{uid}/economyRequests/{reqId}    idempotency records
 //   users/{uid}/ledger/{autoId}            audit log of every balance change
 import { randomInt } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
-import { FieldValue, getFirestore, type DocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type DocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { defineBoolean } from 'firebase-functions/params';
 import { logger, setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 
 import * as eco from './economy';
+import { PROOF_LIMITS } from './verify';
 
 initializeApp();
-// Same region as the Firestore database; low instance cap keeps costs bounded.
-setGlobalOptions({ region: 'europe-west1', maxInstances: 10, memory: '256MiB' });
+// Low-cost DEV limits, all explicit (no reliance on defaults):
+// - same region as the Firestore database (europe-west1) for every function;
+// - smallest memory/CPU tier; with a fractional CPU each instance serves one
+//   request at a time (concurrency 1);
+// - minInstances 0: nothing runs (or bills) while idle — cold starts accepted;
+// - maxInstances 5 caps compute spend even under abuse (callers get
+//   'unavailable'/429 and the app retries later);
+// - 30 s timeout (the app gives up after 20 s; a transaction is < 1 s).
+setGlobalOptions({
+  region: 'europe-west1',
+  memory: '256MiB',
+  cpu: 'gcf_gen1',
+  concurrency: 1,
+  timeoutSeconds: 30,
+  minInstances: 0,
+  maxInstances: 5,
+});
 
 /** Turn on after the app's App Check tokens are verified in the console. */
 const ENFORCE_APP_CHECK = defineBoolean('ENFORCE_APP_CHECK', {
@@ -82,6 +107,17 @@ function caller(req: CallableRequest): string {
   return uid;
 }
 
+const expireAt = (now: number) => Timestamp.fromMillis(now + eco.LIMITS.requestTtlDays * 86_400_000);
+
+/** Optional client time the request was created (not part of the fingerprint). */
+function issuedAt(v: unknown): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > Date.now() + 86_400_000) {
+    throw bad('issuedAtMs must be a past timestamp in ms');
+  }
+  return v;
+}
+
 const fingerprint = (kind: string, params: Data) =>
   `${kind}:${JSON.stringify(Object.keys(params).sort().map((k) => [k, params[k]]))}`;
 
@@ -102,7 +138,15 @@ function clearedLevels(snap: DocumentSnapshot | undefined): Map<string, number> 
 // ------------------------------------------------------------------ transaction core
 
 function record(tx: Transaction, uid: string, id: string, kind: string, fp: string, o: eco.OpOutcome, now: number) {
-  tx.set(requestRef(uid, id), { kind, fp, outcome: 'ok', result: o.result, atMs: now, at: FieldValue.serverTimestamp() });
+  tx.set(requestRef(uid, id), {
+    kind,
+    fp,
+    outcome: 'ok',
+    result: o.result,
+    atMs: now,
+    at: FieldValue.serverTimestamp(),
+    expireAt: expireAt(now),
+  });
   tx.set(ledgerRef(uid), {
     kind,
     requestId: id,
@@ -118,6 +162,7 @@ function record(tx: Transaction, uid: string, id: string, kind: string, fp: stri
     },
     atMs: now,
     at: FieldValue.serverTimestamp(),
+    expireAt: expireAt(now),
   });
 }
 
@@ -127,7 +172,7 @@ const saveWallet = (tx: Transaction, uid: string, s: eco.EconomyState) =>
 const notInitialized = () =>
   new HttpsError('failed-precondition', 'Economy not initialized; call getEconomy first', { reason: 'not-initialized' });
 
-type Single = (s: eco.EconomyState, now: number, cleared: Map<string, number>) => eco.OpOutcome;
+type Single = (s: eco.EconomyState, now: number) => eco.OpOutcome;
 
 /** One idempotent operation in one transaction. */
 async function runSingle(
@@ -136,12 +181,11 @@ async function runSingle(
   id: string,
   params: Data,
   apply: Single,
-  needsProgress = false,
+  issued?: number,
 ): Promise<{ replayed: boolean; result: unknown; wallet: eco.WalletView }> {
   const fp = fingerprint(fn, params);
   const out = await db().runTransaction(async (tx) => {
-    const refs = [walletRef(uid), requestRef(uid, id), ...(needsProgress ? [progressRef(uid)] : [])];
-    const [walletSnap, reqSnap, progSnap] = await tx.getAll(...refs);
+    const [walletSnap, reqSnap] = await tx.getAll(walletRef(uid), requestRef(uid, id));
     const now = Date.now();
     if (!walletSnap.exists) throw notInitialized();
     const state = eco.parseState(walletSnap.data(), now);
@@ -154,7 +198,8 @@ async function runSingle(
       return { ok: true as const, replayed: true, result: reqSnap.get('result') as unknown, wallet: eco.view(state, now) };
     }
     try {
-      const o = apply(state, now, clearedLevels(progSnap));
+      eco.checkIssuedAt(issued, now);
+      const o = apply(state, now);
       o.state.rev = state.rev + 1;
       saveWallet(tx, uid, o.state);
       record(tx, uid, id, fn, fp, o, now);
@@ -163,13 +208,26 @@ async function runSingle(
       // Refusals are not stored: the same request may succeed later
       // (e.g. after earning coins). Nothing was written.
       if (e instanceof eco.EconomyError) {
-        return { ok: false as const, reason: e.reason, message: e.message, wallet: eco.view(state, now) };
+        return {
+          ok: false as const,
+          reason: e.reason,
+          message: e.message,
+          retryAfterMs: e.retryAfterMs,
+          wallet: eco.view(state, now),
+        };
       }
       throw e;
     }
   });
   if (!out.ok) {
     logger.info('economy.refused', { fn, uid, requestId: id, reason: out.reason });
+    if (out.reason === 'rate-limited') {
+      throw new HttpsError('resource-exhausted', 'Too many requests, retry later', {
+        reason: out.reason,
+        retryAfterMs: out.retryAfterMs,
+        wallet: out.wallet,
+      });
+    }
     throw new HttpsError('failed-precondition', out.message, { reason: out.reason, wallet: out.wallet });
   }
   logger.info('economy.op', {
@@ -259,42 +317,43 @@ const SHOP_ITEMS = ['oneLife', 'lifeRefill', 'extraBottle', 'shuffle', 'undoPack
 /** Spends coins on a shop item. Price is decided here. */
 export const purchaseWithCoins = callable('purchaseWithCoins', async (req) => {
   const uid = caller(req);
-  const d = payload(req.data, ['requestId', 'item']);
+  const d = payload(req.data, ['requestId', 'item', 'issuedAtMs']);
   const id = requestId(d.requestId);
   const item = oneOf(d.item, SHOP_ITEMS, 'item');
-  return runSingle('purchaseWithCoins', uid, id, { item }, (s, now) => eco.purchase(s, item, now));
+  return runSingle('purchaseWithCoins', uid, id, { item }, (s, now) => eco.purchase(s, item, now), issuedAt(d.issuedAtMs));
 });
 
 /** Pays the coin rescue (one extra bottle on a failed board). */
 export const rescueWithCoins = callable('rescueWithCoins', async (req) => {
   const uid = caller(req);
-  const d = payload(req.data, ['requestId', 'level']);
+  const d = payload(req.data, ['requestId', 'level', 'issuedAtMs']);
   const id = requestId(d.requestId);
   const level = int(d.level, 'level', 1, eco.cfg.levelCount);
-  return runSingle('rescueWithCoins', uid, id, { level }, (s, now) => eco.purchase(s, 'rescue', now));
+  return runSingle('rescueWithCoins', uid, id, { level }, (s, now) => eco.purchase(s, 'rescue', now), issuedAt(d.issuedAtMs));
 });
 
 /** Daily login reward, once per calendar day of the player's UTC offset. */
 export const claimDailyReward = callable('claimDailyReward', async (req) => {
   const uid = caller(req);
-  const d = payload(req.data, ['requestId', 'tzOffsetMinutes']);
+  const d = payload(req.data, ['requestId', 'tzOffsetMinutes', 'issuedAtMs']);
   const id = requestId(d.requestId);
   const tz = int(d.tzOffsetMinutes ?? 0, 'tzOffsetMinutes', eco.LIMITS.tzMinMinutes, eco.LIMITS.tzMaxMinutes);
-  return runSingle('claimDailyReward', uid, id, { tz }, (s, now) => eco.claimDaily(s, now, tz));
+  return runSingle('claimDailyReward', uid, id, { tz }, (s, now) => eco.claimDaily(s, now, tz), issuedAt(d.issuedAtMs));
 });
 
 /** Surprise gift: server time cooldown, server-side random pick. */
 export const openGift = callable('openGift', async (req) => {
   const uid = caller(req);
-  const d = payload(req.data, ['requestId']);
+  const d = payload(req.data, ['requestId', 'issuedAtMs']);
   const id = requestId(d.requestId);
-  return runSingle('openGift', uid, id, {}, (s, now) => eco.openGift(s, now, (max) => randomInt(max)));
+  return runSingle('openGift', uid, id, {}, (s, now) => eco.openGift(s, now, (max) => randomInt(max)), issuedAt(d.issuedAtMs));
 });
 
 interface OpIn {
   requestId: string;
   type: 'consume' | 'levelReward';
   params: Data;
+  issued?: number;
 }
 
 function parseOps(v: unknown): OpIn[] {
@@ -302,21 +361,33 @@ function parseOps(v: unknown): OpIn[] {
     throw bad(`ops must be a list of 1..${eco.LIMITS.maxOpsPerSync}`);
   }
   const seen = new Set<string>();
+  let proofBytes = 0;
   return v.map((raw) => {
-    const base = payload(raw, ['requestId', 'type', 'kind', 'level', 'stars']);
+    const base = payload(raw, ['requestId', 'type', 'kind', 'level', 'stars', 'proof', 'issuedAtMs']);
     const id = requestId(base.requestId);
     if (seen.has(id)) throw bad(`duplicate requestId ${id}`);
     seen.add(id);
     const type = oneOf(base.type, ['consume', 'levelReward'] as const, 'type');
+    const issued = issuedAt(base.issuedAtMs);
     if (type === 'consume') {
-      payload(raw, ['requestId', 'type', 'kind']);
-      return { requestId: id, type, params: { kind: oneOf(base.kind, eco.CONSUMABLES, 'kind') } };
+      payload(raw, ['requestId', 'type', 'kind', 'issuedAtMs']);
+      return { requestId: id, type, issued, params: { kind: oneOf(base.kind, eco.CONSUMABLES, 'kind') } };
     }
-    payload(raw, ['requestId', 'type', 'level', 'stars']);
+    payload(raw, ['requestId', 'type', 'level', 'stars', 'proof', 'issuedAtMs']);
+    if (typeof base.proof !== 'string' || base.proof.length > PROOF_LIMITS.maxLength) {
+      throw bad(`proof must be a string of at most ${PROOF_LIMITS.maxLength} chars`);
+    }
+    proofBytes += base.proof.length;
+    if (proofBytes > eco.LIMITS.maxProofBytesPerSync) throw bad('proofs too large for one call');
     return {
       requestId: id,
       type,
-      params: { level: int(base.level, 'level', 1, eco.cfg.levelCount), stars: int(base.stars, 'stars', 1, 3) },
+      issued,
+      params: {
+        level: int(base.level, 'level', 1, eco.cfg.levelCount),
+        stars: int(base.stars, 'stars', 1, 3),
+        proof: base.proof,
+      },
     };
   });
 }
@@ -325,23 +396,22 @@ function parseOps(v: unknown): OpIn[] {
  * Applies operations recorded while offline, in order, in ONE transaction:
  *   consume      a shuffle / extra bottle / undo / life used during play
  *                (refused when the server balance is empty)
- *   levelReward  first-clear reward; validated against the synced progress
+ *   levelReward  first-clear reward; the solution proof is re-played here
  * Per-op status: ok | rejected (final; stored) | retry (keep queued) | conflict.
  */
 export const syncEconomyOps = callable('syncEconomyOps', async (req) => {
   const uid = caller(req);
   const ops = parseOps(payload(req.data, ['ops']).ops);
   const out = await db().runTransaction(async (tx) => {
-    const snaps = await tx.getAll(walletRef(uid), progressRef(uid), ...ops.map((o) => requestRef(uid, o.requestId)));
+    const snaps = await tx.getAll(walletRef(uid), ...ops.map((o) => requestRef(uid, o.requestId)));
     const now = Date.now();
     if (!snaps[0].exists) throw notInitialized();
-    const cleared = new Set(clearedLevels(snaps[1]).keys());
     let state = eco.parseState(snaps[0].data(), now);
     const startRev = state.rev;
     const results: Data[] = [];
     ops.forEach((op, i) => {
       const fp = fingerprint(op.type, op.params);
-      const prior = snaps[i + 2];
+      const prior = snaps[i + 1];
       if (prior.exists) {
         if (prior.get('fp') !== fp) {
           results.push({ requestId: op.requestId, status: 'conflict' });
@@ -358,10 +428,11 @@ export const syncEconomyOps = callable('syncEconomyOps', async (req) => {
         return;
       }
       try {
+        eco.checkIssuedAt(op.issued, now);
         const o =
           op.type === 'consume'
             ? eco.consume(state, op.params.kind as eco.Consumable, now)
-            : eco.claimLevelReward(state, op.params.level as number, op.params.stars as number, cleared, now);
+            : eco.claimLevelReward(state, op.params.level as number, op.params.stars as number, op.params.proof, now);
         o.state.rev = state.rev + 1;
         state = o.state;
         record(tx, uid, op.requestId, op.type, fp, o, now);
@@ -369,7 +440,7 @@ export const syncEconomyOps = callable('syncEconomyOps', async (req) => {
       } catch (e) {
         if (!(e instanceof eco.EconomyError)) throw e;
         if (e.retryable) {
-          results.push({ requestId: op.requestId, status: 'retry', reason: e.reason });
+          results.push({ requestId: op.requestId, status: 'retry', reason: e.reason, retryAfterMs: e.retryAfterMs });
         } else {
           // Final refusal is stored so a retry gets the same answer.
           tx.set(requestRef(uid, op.requestId), {
@@ -377,9 +448,10 @@ export const syncEconomyOps = callable('syncEconomyOps', async (req) => {
             fp,
             outcome: 'rejected',
             reason: e.reason,
-            result: null,
+            result: { detail: e.message },
             atMs: now,
             at: FieldValue.serverTimestamp(),
+            expireAt: expireAt(now),
           });
           results.push({ requestId: op.requestId, status: 'rejected', reason: e.reason });
         }

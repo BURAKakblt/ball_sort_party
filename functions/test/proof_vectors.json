@@ -1,0 +1,27 @@
+{
+  "_comment": "Shared verifier cases: test/economy/level_export_test.dart (Dart) and functions/test/economy.test.ts (server) must agree on every one.",
+  "cases": [
+    { "level": 1, "proof": "021202", "ok": false },
+    { "level": 1, "proof": "", "ok": false },
+    { "level": 1, "proof": "00", "ok": false },
+    { "level": 1, "proof": "20", "ok": false },
+    { "level": 1, "proof": "01", "ok": false },
+    { "level": 1, "proof": "0212", "ok": false },
+    { "level": 1, "proof": "07", "ok": false },
+    { "level": 1, "proof": "xx", "ok": false },
+    { "level": 1, "proof": "0", "ok": false },
+    { "level": 1, "proof": "++", "ok": false },
+    { "level": 1, "proof": "~BBFB.FFFB.;", "ok": false },
+    { "level": 1, "proof": "~BBFB.FBFB.;", "ok": false },
+    { "level": 1, "proof": "~BBBB.FFFF.;", "ok": false },
+    { "level": 1, "proof": "~BBB.FFFBF.;", "ok": false },
+    { "level": 1, "proof": "~BBBF.FFFB", "ok": false },
+    { "level": 2, "proof": "SOLUTION:1", "ok": false },
+    { "level": 1, "proof": "SOLUTION:1", "ok": true },
+    { "level": 1, "proof": "+SOLUTION:1", "ok": true },
+    { "level": 1, "proof": "SOLUTION:1+", "ok": true },
+    { "level": 1, "proof": "02+SOLUTION:1", "ok": false },
+    { "level": 7, "proof": "SOLUTION:7", "ok": true },
+    { "level": 50, "proof": "SOLUTION:50", "ok": true }
+  ]
+}

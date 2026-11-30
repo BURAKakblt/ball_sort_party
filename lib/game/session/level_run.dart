@@ -1,6 +1,7 @@
 import '../engine/failure_monitor.dart';
 import '../engine/game_engine.dart';
 import '../engine/game_state.dart';
+import '../engine/solution_proof.dart';
 import '../levels/level.dart';
 
 /// Lifecycle of one attempt at a level.
@@ -20,6 +21,7 @@ class LevelRun {
     this.levelSig,
     this.rev = 0,
     this.updatedAtMs,
+    this.proof,
   });
 
   /// Signature of a level's starting layout. Saved with every attempt so an
@@ -42,6 +44,7 @@ class LevelRun {
       failReason: failed ? failReason : null,
       failId: failed ? failId : null,
       levelSig: signatureOf(engine.initialState.toLayout()),
+      proof: engine.proof,
     );
   }
 
@@ -68,6 +71,10 @@ class LevelRun {
   /// When this attempt was last saved (device clock; informational).
   final int? updatedAtMs;
 
+  /// [SolutionProof] record from the level start to [layout] (null in saves
+  /// written before it existed; then rebuilt from [history] when possible).
+  final String? proof;
+
   /// Same attempt with a new revision / timestamp.
   LevelRun stamped(int rev, int updatedAtMs) => LevelRun(
     status: status,
@@ -80,6 +87,7 @@ class LevelRun {
     levelSig: levelSig,
     rev: rev,
     updatedAtMs: updatedAtMs,
+    proof: proof,
   );
 
   bool get isFailed => status == LevelStatus.failed;
@@ -95,6 +103,7 @@ class LevelRun {
     levelSig: levelSig,
     rev: rev,
     updatedAtMs: updatedAtMs,
+    proof: proof,
   );
 
   /// Rebuilds the engine for [level].
@@ -104,7 +113,22 @@ class LevelRun {
     history: history,
     moveCount: moveCount,
     extraBottlesAdded: extraBottlesAdded,
+    proof: proofFor(level),
   );
+
+  /// A record that provably leads from [level]'s start to [layout]: the saved
+  /// one, or (older saves) one rebuilt from [history] — valid when no shuffle
+  /// happened. Null when it can't be proven; the attempt still resumes, but
+  /// a win can't be verified by the server.
+  String? proofFor(Level level) {
+    bool reaches(String p) => SolutionProof.replay(level, p)?.toLayout().join('|') == layout.join('|');
+    if (proof != null) return reaches(proof!) ? proof : null;
+    if (extraBottlesAdded > 1) return null;
+    // An extra bottle commutes with the moves around it, so it can lead.
+    final rebuilt = '${extraBottlesAdded == 1 ? SolutionProof.extraBottle : ''}'
+        '${history.map((m) => SolutionProof.move(m.from, m.to)).join()}';
+    return reaches(rebuilt) ? rebuilt : null;
+  }
 
   /// Guards against corrupted or outdated saves: same balls as the level,
   /// a sane bottle count and capacity, valid history indices.
@@ -145,6 +169,7 @@ class LevelRun {
     if (levelSig != null) 'sig': levelSig,
     if (rev > 0) 'rev': rev,
     if (updatedAtMs != null) 'at': updatedAtMs,
+    if (proof != null) 'proof': proof,
   };
 
   static LevelRun? fromJson(Object? json) {
@@ -167,6 +192,7 @@ class LevelRun {
         levelSig: json['sig'] as String?,
         rev: (json['rev'] as num?)?.toInt() ?? 0,
         updatedAtMs: (json['at'] as num?)?.toInt(),
+        proof: json['proof'] is String ? json['proof'] as String : null,
       );
     } catch (_) {
       return null;

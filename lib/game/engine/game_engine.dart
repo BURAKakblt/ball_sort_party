@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'ball_type.dart';
 import 'game_state.dart';
+import 'solution_proof.dart';
 import 'solver.dart';
 
 /// Why a move was rejected.
@@ -59,12 +60,19 @@ class GameEngine {
     int moveCount = 0,
     int extraBottlesAdded = 0,
     int maxExtraBottles = 1,
+    String? proof,
   }) {
-    return GameEngine(initial, maxExtraBottles: maxExtraBottles)
+    final engine = GameEngine(initial, maxExtraBottles: maxExtraBottles)
       .._state = current
       .._history.addAll(history)
       .._moveCount = moveCount
       .._extraBottlesAdded = extraBottlesAdded;
+    if (proof == null) {
+      engine._proofLost = true;
+    } else {
+      engine._proof.add(proof);
+    }
+    return engine;
   }
 
   final GameState _initial;
@@ -77,6 +85,11 @@ class GameEngine {
   int _moveCount = 0;
   int _extraBottlesAdded = 0;
 
+  /// Replayable record of this attempt (see [SolutionProof]); one entry per
+  /// step (a restored record is kept as one leading entry).
+  final List<String> _proof = [];
+  bool _proofLost = false;
+
   GameState get state => _state;
   int? get selected => _selected;
   int get moveCount => _moveCount;
@@ -86,6 +99,11 @@ class GameEngine {
   int get extraBottlesAdded => _extraBottlesAdded;
   List<Move> get history => List.unmodifiable(_history);
   GameState get initialState => _initial;
+
+  /// How the current board was reached from the start, for server-side
+  /// verification of a win; null when unknown (attempt restored from an old
+  /// save without a record).
+  String? get proof => _proofLost ? null : _proof.join();
 
   /// True when the player cannot make any move (and the puzzle isn't solved).
   bool get isStuck => !isSolved && !_state.hasValidMoves;
@@ -134,6 +152,7 @@ class GameEngine {
   BallMoved _commit(Move m) {
     _state = _state.apply(m);
     _history.add(m);
+    _proof.add(SolutionProof.move(m.from, m.to));
     _moveCount++;
     return BallMoved(
       m,
@@ -147,9 +166,42 @@ class GameEngine {
     if (_history.isEmpty) return null;
     final last = _history.removeLast();
     _state = _state.transferUnchecked(last.to, last.from);
+    _dropLastMoveFromProof();
     _selected = null;
     _moveCount++;
     return last;
+  }
+
+  /// Undo reverts the last move since the last shuffle; only extra-bottle
+  /// steps (which commute with moves) can follow it in the record.
+  void _dropLastMoveFromProof() {
+    for (var i = _proof.length - 1; i >= 0; i--) {
+      final step = _proof[i];
+      if (step == SolutionProof.extraBottle) continue;
+      if (step.length == 2 && !step.startsWith('~')) {
+        _proof.removeAt(i);
+      } else {
+        // The move is inside a restored record: trim its last two characters
+        // (moves are the record's only 2-char steps after its last shuffle).
+        final trimmed = _trimLastMove(step);
+        if (trimmed == null) {
+          _proofLost = true;
+        } else {
+          _proof[i] = trimmed;
+        }
+      }
+      return;
+    }
+    _proofLost = true;
+  }
+
+  static String? _trimLastMove(String record) {
+    var end = record.length;
+    while (end > 0 && record[end - 1] == SolutionProof.extraBottle) {
+      end--;
+    }
+    if (end < 2 || record[end - 1] == ';') return null;
+    return record.substring(0, end - 2) + record.substring(end);
   }
 
   void clearSelection() => _selected = null;
@@ -159,6 +211,7 @@ class GameEngine {
     if (!canAddBottle) return false;
     _state = _state.withExtraBottle();
     _extraBottlesAdded++;
+    _proof.add(SolutionProof.extraBottle);
     _selected = null;
     return true;
   }
@@ -195,6 +248,7 @@ class GameEngine {
       if (!solver.isSolvable(candidate)) continue;
       _state = candidate;
       _history.clear();
+      _proof.add(SolutionProof.shuffle(candidate));
       _selected = null;
       return true;
     }
@@ -208,5 +262,7 @@ class GameEngine {
     _selected = null;
     _moveCount = 0;
     _extraBottlesAdded = 0;
+    _proof.clear();
+    _proofLost = false;
   }
 }

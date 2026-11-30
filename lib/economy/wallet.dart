@@ -17,6 +17,7 @@ class ServerWallet {
     required this.rewardedLevels,
     required this.rev,
     required this.serverNowMs,
+    this.escrowCoins = 0,
   });
 
   final int coins;
@@ -30,6 +31,9 @@ class ServerWallet {
   final int? giftAtMs;
   final String? giftId;
   final Set<int> rewardedLevels;
+
+  /// Migrated coins the server holds back and releases with daily rewards.
+  final int escrowCoins;
   final int rev;
   final int serverNowMs;
 
@@ -57,6 +61,7 @@ class ServerWallet {
       },
       rev: rev,
       serverNowMs: now,
+      escrowCoins: req('escrowCoins'),
     );
   }
 
@@ -74,6 +79,7 @@ class ServerWallet {
     'rewardedLevels': rewardedLevels.toList()..sort(),
     'rev': rev,
     'serverNowMs': serverNowMs,
+    'escrowCoins': escrowCoins,
   };
 }
 
@@ -86,9 +92,14 @@ enum Consumable { shuffle, extraBottle, undo, life }
 /// - a first-clear level reward — paid only after the server validates it.
 /// Coin purchases are never queued: they need the server right away.
 class EconomyOp {
-  const EconomyOp.consume(this.requestId, Consumable this.kind) : level = null, stars = null, reward = 0;
+  const EconomyOp.consume(this.requestId, Consumable this.kind, {this.issuedAtMs})
+    : level = null,
+      stars = null,
+      reward = 0,
+      proof = null;
 
-  const EconomyOp.levelReward(this.requestId, int this.level, int this.stars, this.reward) : kind = null;
+  const EconomyOp.levelReward(this.requestId, int this.level, int this.stars, this.reward, {this.proof, this.issuedAtMs})
+    : kind = null;
 
   final String requestId;
   final Consumable? kind;
@@ -98,28 +109,49 @@ class EconomyOp {
   /// Coins the app EXPECTS for a level reward (display only, never sent).
   final int reward;
 
+  /// How the level was solved (re-played by the server before paying).
+  final String? proof;
+
+  /// Device time the op was recorded; the server refuses ops older than 30
+  /// days (their idempotency record may have expired).
+  final int? issuedAtMs;
+
   bool get isLevelReward => level != null;
 
   /// Payload for the server: no amounts.
-  Map<String, Object?> toRequest() => isLevelReward
-      ? {'requestId': requestId, 'type': 'levelReward', 'level': level, 'stars': stars}
-      : {'requestId': requestId, 'type': 'consume', 'kind': kind!.name};
+  Map<String, Object?> toRequest() => {
+    'requestId': requestId,
+    if (isLevelReward) ...{
+      'type': 'levelReward',
+      'level': level,
+      'stars': stars,
+      'proof': proof ?? '',
+    } else ...{
+      'type': 'consume',
+      'kind': kind!.name,
+    },
+    'issuedAtMs': ?issuedAtMs,
+  };
 
   Map<String, Object?> toJson() => {...toRequest(), if (isLevelReward) 'reward': reward};
 
   static EconomyOp? fromJson(Object? raw) {
     if (raw is! Map || raw['requestId'] is! String) return null;
     final id = raw['requestId'] as String;
+    final issued = raw['issuedAtMs'] is num ? (raw['issuedAtMs'] as num).toInt() : null;
     if (raw['type'] == 'consume') {
       final kind = Consumable.values.where((c) => c.name == raw['kind']).firstOrNull;
-      return kind == null ? null : EconomyOp.consume(id, kind);
+      return kind == null ? null : EconomyOp.consume(id, kind, issuedAtMs: issued);
     }
     if (raw['type'] == 'levelReward' && raw['level'] is num && raw['stars'] is num) {
+      final proof = raw['proof'];
       return EconomyOp.levelReward(
         id,
         (raw['level'] as num).toInt(),
         (raw['stars'] as num).toInt(),
         raw['reward'] is num ? (raw['reward'] as num).toInt() : 0,
+        proof: proof is String && proof.isNotEmpty ? proof : null,
+        issuedAtMs: issued,
       );
     }
     return null;

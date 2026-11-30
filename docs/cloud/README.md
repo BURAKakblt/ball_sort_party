@@ -70,7 +70,9 @@ gerekir). Fonksiyonlar yokken uygulama yerel ekonomiyle bugünkü gibi çalış�
 
 ```
 functions/src/economy.json   Fiyat/ödül/hediye tablosu — Dart ile aynı (test/economy/… doğrular)
-functions/src/economy.ts     Saf kurallar: fiyat, ödül, can yenilenmesi, hediye, migration
+functions/src/economy.ts     Saf kurallar: fiyat, ödül, can yenilenmesi, hediye, migration, hız sınırları
+functions/src/verify.ts      Çözüm kaydını sunucuda yeniden oynatma (levels.json üzerinden)
+functions/src/levels.json    Seviye verisi — tool/export_levels.dart üretir
 functions/src/index.ts       Callable uçlar (europe-west1), Auth + App Check + transaction + idempotency + ledger
 lib/economy/                 EconomyService (UI'nın tek giriş noktası), backend, cüzdan modeli
 ```
@@ -82,7 +84,9 @@ lib/economy/                 EconomyService (UI'nın tek giriş noktası), backe
 | `rescueWithCoins({requestId, level})` | 200 altınla kurtarma (istek kimliği = başarısızlık kimliği) |
 | `claimDailyReward({requestId, tzOffsetMinutes})` | Günde bir; iki talep arası en az 20 saat |
 | `openGift({requestId})` | 48 saat sunucu saati; ödül sunucuda `crypto.randomInt` ile seçilir |
-| `syncEconomyOps({ops})` | Çevrimdışı kuyruk: eşya/can kullanımı, ilk tamamlama ödülleri |
+| `syncEconomyOps({ops})` | Çevrimdışı kuyruk: eşya/can kullanımı, çözüm kaydıyla ilk tamamlama ödülleri |
+
+Her istek isteğe bağlı `issuedAtMs` taşır (30 günden eskiyse `expired`).
 
 Firestore: `economy/state` (cüzdan), `economyRequests/{id}` (idempotency), `ledger/{id}`
 (her bakiye değişikliği + sonuç bakiyesi). Üçü de istemciye kapalı (kurallar + testler).
@@ -93,35 +97,117 @@ kaydı + ledger yazılır). Aynı `requestId` tekrar gelirse saklanan sonuç dö
 `already-exists`. Fiyat/miktar istemciden alınmaz; bilinmeyen alanlar `invalid-argument`.
 İki cihaz aynı bakiyeyi harcarsa transaction yalnızca bakiyenin izin verdiği kadarını kabul eder.
 
+### Bölüm ödülü: sunucuda çözüm doğrulama
+
+Bölüm ödülü artık ilerleme belgesine değil, **çözüm kaydına** dayanır. Oyun motoru
+(`GameEngine`) her denemenin kaydını tutar (`lib/game/engine/solution_proof.dart`):
+
+| Adım | Anlamı |
+|---|---|
+| `ft` | f şişesinden t şişesine hamle (tek hane) |
+| `+` | bir ekstra boş şişe (en fazla 1: güçlendirici / kurtarma) |
+| `~L;` | karıştırma sonucu dizilim (şişeler `.` ile) |
+
+Geri alma, geri alınan hamleyi kayıttan siler; kayıt her zaman başlangıçtan mevcut tahtaya
+gider. Kayıt yarım kalan denemeyle birlikte saklanır (`LevelRun.proof`); eski kayıtlar
+hamle geçmişinden yeniden kurulur ve tahtaya ulaştığı doğrulanır, aksi halde kayıt "yok" sayılır.
+
+Sunucu (`functions/src/verify.ts`) kendi seviye kopyasından (`functions/src/levels.json`)
+başlar ve her adımı oyun kurallarıyla uygular; geçersiz hamle, yanlış seviye, bitmemiş tahta,
+kuralsız karıştırma (top ekleme/çıkarma, dolu şişeyi değiştirme, doluluk değişimi), ikinci ekstra
+şişe reddedilir. Sınırlar: kayıt ≤ 8.192 karakter, ≤ 1.500 hamle, ≤ 10 karıştırma; bir çağrıda
+toplam ≤ 64 KB. Ödül bölüm başına bir kez (`rewardedLevels`, kalıcı).
+
+Tek kaynak: seviyeler Dart'ta (`level_data.dart`); `dart run tool/export_levels.dart`
+`levels.json` ve çözüm fikstürünü üretir. Dart testi dosyaların güncel olduğunu, ortak
+vaka listesi (`functions/test/proof_vectors.json`) iki doğrulayıcının aynı karar verdiğini denetler.
+
+**Önleyemediği:** Sunucu yalnızca "bu hamleler bu bölümü kurallara uygun çözer" diye doğrular,
+hamleleri kimin ürettiğini bilemez. Değiştirilmiş bir istemci çözücüyle (repo'da da var)
+otomatik çözüm üretip her bölümün ödülünü alabilir: hesap başına en fazla ~1.750 altın, saatte
+30 / günde 60 ödül. Karıştırma adımı sunucuda yalnızca "kurallı bir yeniden dağıtım" olarak
+doğrulanır (rastgelelik doğrulanamaz): hileli istemci karıştırmayla tahtayı kendi seçtiği kurallı
+bir dizilime getirebilir. Bunu ancak App Check (değiştirilmiş istemciyi zorlaştırır), anomali
+izleme (ledger) ve gerekirse sunucu tarafından üretilen tohumlu karıştırma azaltır.
+
+### İstek sınırlama
+
+Oyuncu başına, işlem türüne göre sabit pencereler (`RATE_LIMITS`). Sayaçlar cüzdan belgesinde
+tutulur: zaten okunan/yazılan belge olduğu için **ek Firestore maliyeti yoktur**. Yalnızca başarılı
+işlemler sayılır (reddedilen istek yazma yapmaz); aynı `requestId` ile tekrar, sınırdan önce
+yanıtlanır ve cezalandırılmaz. Aşımda `resource-exhausted` + `retryAfterMs`; kuyruktaki işlem
+`retry` olarak kalır ve istemci o süre sonra tekrar dener.
+
+| İşlem | Sınır |
+|---|---|
+| Satın alma + altınla kurtarma | 20/dk, 300/gün |
+| Günlük ödül / hediye | 2/gün (doğal sınırlar: günde 1, 48 saatte 1) |
+| Bölüm ödülü | 30/saat, 60/gün |
+| Çevrimdışı kullanım | 600/saat |
+
+Başarısız isteklerin seli (ör. sürekli yetersiz altın) sayaç yazmaz: bunları `maxInstances`,
+App Check ve Auth kayıt kotası sınırlar.
+
+### Hesap kurtarma
+
+- Anonim hesap silinmiş/geçersizse (`user-not-found`, `user-token-expired`) eşitleme bunu fark
+  eder, **bir kez** yeni misafir hesap açar ve bu cihazdaki ilerlemeyi yeni hesaba yükler
+  (Ayarlar'da açıklama). Devre dışı bırakılan hesap yenilenmez.
+- Ekonomi eski hesaba bağlıysa "HESAP DEĞİŞTİ" diyaloğu açılır: eski sunucu bakiyesi taşınamaz.
+  Oyuncu onaylarsa yeni hesap sunucudan **sıfır başlangıç cüzdanı** alır; eski hesabın cüzdanı ve
+  gönderilmemiş işlemleri cihazda `econ.archived` içinde saklanır (silinmez, aktarılmaz). Yerel
+  bakiye yalnızca bir kez, ilk hesaba aktarılabilir. Eski sunucu cüzdanı sunucuda kalır.
+- Gelecek (Apple/Google): bağlama `linkWithCredential` ile aynı uid'yi korur, yeni cihazda aynı
+  hesapla giriş cüzdanı geri getirir. Bağlamadan kaybolan misafir hesaplar için: sunucu hesap
+  oluşturulurken cihaza gizli bir kurtarma anahtarı verir (sunucuda yalnızca özeti); kurtarma
+  çağrısı anahtarı + `archived` kaydını sunar, sunucu ledger ile doğrulayıp eski cüzdanı yeni
+  hesaba bir kez birleştirir. uid gizli olmadığı için anahtarsız aktarım yapılmaz.
+
+### Migration ve kayıtlar
+
+Anında verilen: altın ≤ 200 + 1.000 + buluttaki bölümlerin ödülleri; eşya ≤ 20; can ≤ 5.
+Aşan altının 5.000'e kadarı **emanete** alınır ve her günlük ödülle 100 altın açılır (dürüst uzun
+süreli oyuncu kaybetmez, hileli büyük bakiye anında kullanılamaz). Daha fazlası `rejected` olarak
+migration raporuna ve ledger'a yazılır; sessizce silinmez. Raporda talep edilen / verilen /
+emanet / reddedilen miktarlar ayrı ayrı durur.
+
+Saklama: `economyRequests` ve `ledger` belgelerinde `expireAt` (+90 gün) vardır. TTL politikası
+Console'da/CLI'da açılmalıdır (aşağıda). Idempotency TTL'den sonra da korunur: bölüm ödülü,
+günlük ödül ve hediye kalıcı cüzdan alanlarıyla (`rewardedLevels`, `dailyDay`, `giftAtMs`)
+tekilleşir; satın alma ve kullanım istekleri `issuedAtMs` taşır ve 30 günden eskiyse `expired`
+ile reddedilir (kayıt 90 gün yaşar, yani bir tekrar kaydından uzun yaşayamaz). Satın alma
+makbuzları / kalıcı haklar (`purchases/*`) `expireAt` almaz ve TTL'e tabi değildir.
+
+```bash
+gcloud firestore fields ttls update expireAt --collection-group=economyRequests --enable-ttl --project=ball-sort-party-dev
+gcloud firestore fields ttls update expireAt --collection-group=ledger --enable-ttl --project=ball-sort-party-dev
+```
+(TTL silmeleri Firestore silme işlemi olarak ücretlendirilir.)
+
 ### Çevrimdışı davranış (sunucu modu)
 
-- Bölümler oynanır; hamleler/ilerleme cihazda kaydedilir (değişmedi).
+- Bölümler oynanır; hamleler, ilerleme ve çözüm kaydı cihazda kaydedilir.
 - Eşya ve can **kullanımı** çevrimdışı çalışır, kayıtla aynı yazmada kuyruğa girer; sunucu
   kendi bakiyesi boşsa reddeder ve görünüm sunucuya döner.
-- İlk tamamlama ödülü kuyruğa girer, **yerelde eklenmez** ("onay bekliyor"); ilerleme
-  buluta yüklendikten sonra sunucu doğrular ve öder.
+- İlk tamamlama ödülü çözüm kaydıyla kuyruğa girer, **yerelde eklenmez** ("onay bekliyor");
+  bağlanınca sunucu kaydı yeniden oynar ve öder.
 - Satın alma, günlük ödül, hediye, altınla kurtarma: sunucu gerekir. Bağlantı yoksa
   "Bağlantı yok — işlem yapılmadı" (sahte başarı yok). Zaman aşımında aynı kimlikle 1 tekrar.
-- Kuyruk farklı bir hesaba asla gönderilmez (hesap uyuşmazlığı → hata durumu).
+- Kuyruk ≤ 50 işlem ve ≤ 60 KB çözüm kaydı parçalarıyla gönderilir; farklı bir hesaba asla
+  gönderilmez.
 
 ### Hile / risk değerlendirmesi
 
 | Risk | Önlem | Kalan risk |
 |---|---|---|
 | İstemci altın/can yazar | Kurallar + fonksiyonlar miktar kabul etmez | — |
-| Tekrar (replay) saldırısı | requestId + transaction | — |
-| Cihaz saati ile hediye/can | Sunucu saati | Çevrimdışı görünüm tahmini; sunucu düzeltir |
-| Sahte bölüm tamamlama | Bölüm buluttaki ilerlemede olmalı, bölüm başına 1 kez, saatte en fazla 30 | İlerleme belgesi istemci yazımlı: hileli istemci tüm bölümleri "temizlenmiş" yazıp hesap başına toplam en fazla ~1.750 altın alabilir (hamle doğrulaması yok) |
-| Çevrimdışı kullanımın bildirilmemesi | — | Değiştirilmiş istemci çevrimdışıyken eşyayı tüketip bildirmeyebilir; sunucu bakiyesi artmaz |
-| Saat dilimi oyunu | 20 saat alt sınırı + ofset −12…+14 | Günde bir talebin saati birkaç saat kaydırılabilir |
-
-### Yerel veri migration
-
-İlk `getEconomy` çağrısı (ilerleme buluta yüklendikten sonra) cihazdaki bakiyeyi `legacy` olarak
-gönderir. Sunucu: altın ≤ 200 + 500 + buluttaki bölümlerin ilk tamamlama ödülleri; can ≤ 5;
-her eşya ≤ 10; temizlenmiş bölümler "ödendi" sayılır. Hesap başına bir kez (eşzamanlı iki
-cihazda da tek cüzdan). Cihazdaki eski değerler `econ.legacy` içinde yedek olarak kalır;
-`player_progress_v1` yedeği de korunur.
+| Tekrar (replay) | requestId + transaction; TTL sonrası kalıcı alanlar + 30 gün sınırı | — |
+| Sahte bölüm tamamlama | Sunucuda çözüm yeniden oynatma, bölüm başına 1 ödül, saat/gün sınırı | Otomatik çözücüyle oynama (yukarıda) |
+| İstek seli | Oyuncu başına sınırlar, maxInstances 5 | Başarısız istek seli sayılmaz: App Check gerekir |
+| Cihaz saati | Sunucu saati | Çevrimdışı görünüm tahmini |
+| Hesap silinmesi | Tespit + yeni misafir + arşiv | Eski bakiye kurtarma akışı henüz yok |
+| Çevrimdışı kullanımın bildirilmemesi | — | Değiştirilmiş istemci; sunucu bakiyesi artmaz |
+| Saat dilimi oyunu | 20 saat alt sınırı | Günlük talep saati birkaç saat kayabilir |
 
 ### Deploy (onaydan sonra; Blaze gerekli)
 

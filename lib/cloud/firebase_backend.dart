@@ -67,6 +67,29 @@ class FirebaseAuthService implements AuthService {
     }
   }
 
+  /// Session errors meaning the account no longer exists server-side.
+  static const _gone = {'user-not-found', 'user-token-expired', 'invalid-user-token'};
+
+  @override
+  Future<CloudUser?> replaceIfInvalid() async {
+    final user = _auth.currentUser;
+    if (user == null) return null;
+    try {
+      await user.reload();
+      await user.getIdToken(true);
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'user-disabled') throw const PermanentCloudError('auth/user-disabled');
+      if (!_gone.contains(e.code)) throw _classify(e);
+      await _auth.signOut();
+      try {
+        return _map((await _auth.signInAnonymously()).user!);
+      } on FirebaseException catch (e) {
+        throw _classify(e);
+      }
+    }
+  }
+
   @override
   Future<LinkOutcome> link(AccountProvider provider) async {
     if (!credentials.supports(provider)) return LinkOutcome.notAvailable;

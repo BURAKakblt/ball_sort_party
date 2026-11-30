@@ -146,7 +146,9 @@ class LevelSession {
     _status = LevelStatus.completed;
     _failReason = null;
     _failId = null;
-    _coinsAwarded = progress.completeLevel(level.number, stars);
+    // The record of how the board was solved goes with the reward claim; the
+    // server re-plays it before paying (server economy).
+    _coinsAwarded = progress.completeLevel(level.number, stars, proof: engine.proof);
     return _coinsAwarded;
   }
 

@@ -34,8 +34,13 @@ class FunctionsEconomyBackend implements EconomyBackend {
     } on FirebaseFunctionsException catch (e) {
       final details = e.details is Map ? e.details as Map : const {};
       final reason = details['reason'];
-      if (e.code == 'failed-precondition' && reason is String) {
-        throw EconomyRefused(reason, ServerWallet.fromJson(details['wallet']));
+      if ((e.code == 'failed-precondition' || e.code == 'resource-exhausted') && reason is String) {
+        final wait = details['retryAfterMs'];
+        throw EconomyRefused(
+          reason,
+          ServerWallet.fromJson(details['wallet']),
+          wait is num ? Duration(milliseconds: wait.toInt()) : null,
+        );
       }
       if (e.code == 'not-found' || e.code == 'unimplemented') throw EconomyUnavailable('$name: ${e.code}');
       if (_transient.contains(e.code)) throw TransientCloudError('functions/${e.code}');
@@ -47,7 +52,9 @@ class FunctionsEconomyBackend implements EconomyBackend {
       ServerWallet.fromJson(body['wallet']) ?? (throw const PermanentCloudError('reply without wallet'));
 
   Future<EconomyReply> _op(String name, Map<String, Object?> data) async {
-    final body = await _call(name, data);
+    // issuedAtMs isn't part of the request identity; it lets the server refuse
+    // requests older than their idempotency record.
+    final body = await _call(name, {...data, 'issuedAtMs': DateTime.now().millisecondsSinceEpoch});
     return EconomyReply(
       wallet: _wallet(body),
       result: body['result'] is Map ? (body['result'] as Map).cast<String, Object?>() : const {},
@@ -80,11 +87,18 @@ class FunctionsEconomyBackend implements EconomyBackend {
   Future<SyncOpsReply> syncOps(List<EconomyOp> ops) async {
     final body = await _call('syncEconomyOps', {'ops': [for (final o in ops) o.toRequest()]});
     final statuses = <String, OpStatus>{};
+    int? waitMs;
     for (final r in (body['results'] is List ? body['results'] as List : const [])) {
       if (r is! Map || r['requestId'] is! String) continue;
       final s = OpStatus.values.where((v) => v.name == r['status']).firstOrNull;
       if (s != null) statuses[r['requestId'] as String] = s;
+      final w = r['retryAfterMs'];
+      if (w is num) waitMs = waitMs == null ? w.toInt() : (w.toInt() < waitMs ? w.toInt() : waitMs);
     }
-    return SyncOpsReply(wallet: _wallet(body), statuses: statuses);
+    return SyncOpsReply(
+      wallet: _wallet(body),
+      statuses: statuses,
+      retryAfter: waitMs == null ? null : Duration(milliseconds: waitMs),
+    );
   }
 }
