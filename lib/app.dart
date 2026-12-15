@@ -7,6 +7,7 @@ import 'data/player_progress.dart';
 import 'economy/economy_service.dart';
 import 'screens/home/main_shell.dart';
 import 'services/rewarded_ad_service.dart';
+import 'services/ad_consent_service.dart';
 
 /// Makes [PlayerProgress] available to the widget tree and rebuilds
 /// dependents when it changes.
@@ -15,16 +16,21 @@ class AppScope extends InheritedNotifier<PlayerProgress> {
     super.key,
     required PlayerProgress progress,
     AudioService? audio,
-    this.ads = const UnavailableRewardedAdService(),
+    RewardedAdService? ads,
+    this.adConsent,
     this.sync,
     EconomyService? economy,
     required super.child,
   }) : audio = audio ?? AudioService.disabled(),
-       economy = economy ?? (_localEconomy[progress] ??= EconomyService(progress: progress)),
+       economy =
+           economy ??
+           (_localEconomy[progress] ??= EconomyService(progress: progress)),
+       ads = ads ?? UnavailableRewardedAdService(),
        super(notifier: progress);
 
   final AudioService audio;
   final RewardedAdService ads;
+  final AdConsentService? adConsent;
 
   /// Cloud save (null in tests / when not created).
   final SyncService? sync;
@@ -53,18 +59,31 @@ class AppScope extends InheritedNotifier<PlayerProgress> {
 
   static RewardedAdService adsOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppScope>()?.ads ??
-      const UnavailableRewardedAdService();
+      UnavailableRewardedAdService();
+
+  static AdConsentService? adConsentOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()?.adConsent;
 
   static final _silent = AudioService.disabled();
 }
 
 class BallSortPartyApp extends StatelessWidget {
-  const BallSortPartyApp({super.key, required this.progress, this.audio, this.sync, this.economy});
+  const BallSortPartyApp({
+    super.key,
+    required this.progress,
+    this.audio,
+    this.sync,
+    this.economy,
+    this.ads,
+    this.adConsent,
+  });
 
   final PlayerProgress progress;
   final AudioService? audio;
   final SyncService? sync;
   final EconomyService? economy;
+  final RewardedAdService? ads;
+  final AdConsentService? adConsent;
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +92,8 @@ class BallSortPartyApp extends StatelessWidget {
       audio: audio,
       sync: sync,
       economy: economy,
+      ads: ads ?? UnavailableRewardedAdService(),
+      adConsent: adConsent,
       child: MaterialApp(
         title: 'Ball Sort Party',
         debugShowCheckedModeBanner: false,
@@ -91,7 +112,10 @@ class GameRoute<T> extends PageRouteBuilder<T> {
         reverseTransitionDuration: const Duration(milliseconds: 240),
         pageBuilder: (_, _, _) => page,
         transitionsBuilder: (_, animation, _, child) {
-          final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
           return FadeTransition(
             opacity: curved,
             child: ScaleTransition(

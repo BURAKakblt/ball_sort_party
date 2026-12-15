@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -5,6 +7,20 @@ plugins {
     // END: FlutterFire Configuration
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val signingProperties = Properties()
+val signingPropertiesFile = rootProject.file("key.properties")
+if (signingPropertiesFile.exists()) {
+    signingPropertiesFile.inputStream().use(signingProperties::load)
+}
+val releaseBuildRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+val productionAdmobAppId = providers.gradleProperty("ADMOB_APP_ID_PROD").orNull
+if (releaseBuildRequested && signingPropertiesFile.exists().not()) {
+    throw GradleException("Release build requires android/key.properties; copy key.properties.example and add your upload keystore.")
+}
+if (releaseBuildRequested && productionAdmobAppId.isNullOrBlank()) {
+    throw GradleException("Release build requires ADMOB_APP_ID_PROD; do not ship without a real AdMob app ID.")
 }
 
 android {
@@ -30,13 +46,26 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["admobAppId"] = "__MISSING_PROD_ADMOB_APP_ID__"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = signingProperties.getProperty("storeFile")?.let(::file)
+            storePassword = signingProperties.getProperty("storePassword")
+            keyAlias = signingProperties.getProperty("keyAlias")
+            keyPassword = signingProperties.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
+        debug {
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+        }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Never fall back to debug signing or Google's sample app id.
+            signingConfig = signingConfigs.getByName("release")
+            manifestPlaceholders["admobAppId"] = productionAdmobAppId ?: "__MISSING_PROD_ADMOB_APP_ID__"
         }
     }
 }

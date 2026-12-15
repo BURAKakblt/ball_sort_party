@@ -36,10 +36,18 @@ Future<void> startCloud(
   if (config.mode == CloudMode.emulator) {
     options = CloudConfig.demoOptions; // local emulators only, no real project
   } else {
+    if (!config.releaseCloudAllowed) {
+      sync.markNotConfigured(
+        'Release Firebase PROD yapılandırması yok — DEV projeye bağlanılmadı',
+      );
+      return;
+    }
     try {
-      options = readOptions();
+      options = config.productionOptions ?? readOptions();
     } on UnsupportedError {
-      sync.markNotConfigured('Firebase projesi bağlı değil — ilerleme yalnızca bu cihazda');
+      sync.markNotConfigured(
+        'Firebase projesi bağlı değil — ilerleme yalnızca bu cihazda',
+      );
       return;
     }
   }
@@ -49,27 +57,45 @@ Future<void> startCloud(
     final FirebaseFirestore db;
     final FirebaseFunctions functions;
     if (config.mode != CloudMode.emulator) {
-      // On iOS the native SDK may already have created [DEFAULT] from
-      // GoogleService-Info.plist; reuse it instead of failing as duplicate.
-      final app = Firebase.apps.isNotEmpty ? Firebase.app() : await Firebase.initializeApp(options: options);
+      // A production build must not reuse the native DEFAULT app: the
+      // checked-in iOS plist/Android google-services file is DEV. Use a
+      // separately named app for explicit PROD options. Debug builds may
+      // reuse DEFAULT, which is how the existing DEV setup is preserved.
+      final app = config.productionOptions != null
+          ? await Firebase.initializeApp(name: 'production', options: options)
+          : Firebase.apps.isNotEmpty
+          ? Firebase.app()
+          : await Firebase.initializeApp(options: options);
       // Emulators don't enforce App Check; real projects always get it.
       final plan = config.appCheck;
-      await FirebaseAppCheck.instanceFor(app: app).activate(providerAndroid: plan.android, providerApple: plan.apple);
+      await FirebaseAppCheck.instanceFor(app: app)
+          .activate(providerAndroid: plan.android, providerApple: plan.apple);
       auth = FirebaseAuth.instanceFor(app: app);
       db = FirebaseFirestore.instanceFor(app: app);
-      functions = FirebaseFunctions.instanceFor(app: app, region: FunctionsEconomyBackend.region);
+      functions = FirebaseFunctions.instanceFor(
+        app: app,
+        region: FunctionsEconomyBackend.region,
+      );
     } else {
       // A separate named app for the demo project, so the emulator build can
       // never fall back to the real project configured in [DEFAULT].
-      final app = await Firebase.initializeApp(name: CloudConfig.demoProjectId, options: options);
+      final app = await Firebase.initializeApp(
+        name: CloudConfig.demoProjectId,
+        options: options,
+      );
       auth = FirebaseAuth.instanceFor(app: app);
       db = FirebaseFirestore.instanceFor(app: app);
       await auth.useAuthEmulator(config.emulatorHost, CloudConfig.authPort);
       db.useFirestoreEmulator(config.emulatorHost, CloudConfig.firestorePort);
-      functions = FirebaseFunctions.instanceFor(app: app, region: FunctionsEconomyBackend.region)
-        ..useFunctionsEmulator(config.emulatorHost, CloudConfig.functionsPort);
+      functions = FirebaseFunctions.instanceFor(
+        app: app,
+        region: FunctionsEconomyBackend.region,
+      )..useFunctionsEmulator(config.emulatorHost, CloudConfig.functionsPort);
     }
-    await sync.attach(auth: FirebaseAuthService(auth), repo: FirestoreCloudRepository(db, levelCount: kLevels.length));
+    await sync.attach(
+      auth: FirebaseAuthService(auth),
+      repo: FirestoreCloudRepository(db, levelCount: kLevels.length),
+    );
     if (economy != null) {
       // The economy follows the progress sync: after every successful upload
       // it connects (the first switch to the server needs the uploaded
@@ -87,7 +113,9 @@ Future<void> startCloud(
     }
   } catch (e) {
     debugPrint('Cloud start failed: $e');
-    sync.markNotConfigured('Firebase başlatılamadı — ilerleme yalnızca bu cihazda');
+    sync.markNotConfigured(
+      'Firebase başlatılamadı — ilerleme yalnızca bu cihazda',
+    );
   }
 }
 

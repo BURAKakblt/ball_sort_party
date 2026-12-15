@@ -56,7 +56,10 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 20),
               const _SectionLabel('SES'),
               GlassPanel(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
                 child: Column(
                   children: [
                     _ToggleRow(
@@ -84,7 +87,8 @@ class SettingsScreen extends StatelessWidget {
                       enabled: p.soundOn,
                       onChanged: p.setSfxVolume,
                       // Preview the level on release.
-                      onChangeEnd: (_) => AppScope.audioOf(context).play(Sfx.coin),
+                      onChangeEnd: (_) =>
+                          AppScope.audioOf(context).play(Sfx.coin),
                     ),
                   ],
                 ),
@@ -106,7 +110,10 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 16),
               const _SectionLabel('OYUN'),
               GlassPanel(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
                 child: Column(
                   children: [
                     _ToggleRow(
@@ -126,15 +133,29 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              const GlassPanel(
+              GlassPanel(
                 padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 child: Column(
                   children: [
-                    _InfoRow(icon: Icons.language_rounded, label: 'Dil', trailing: Text('Türkçe', style: AppText.body)),
+                    _InfoRow(
+                      icon: Icons.language_rounded,
+                      label: 'Dil',
+                      trailing: Text('Türkçe', style: AppText.body),
+                    ),
                     _Divider(),
-                    _InfoRow(icon: Icons.privacy_tip_rounded, label: 'Gizlilik Politikası', trailing: SoonBadge()),
+                    _InfoRow(
+                      icon: Icons.privacy_tip_rounded,
+                      label: 'Gizlilik Politikası',
+                      trailing: SoonBadge(),
+                    ),
                     _Divider(),
-                    _InfoRow(icon: Icons.restore_rounded, label: 'Satın Alımları Geri Yükle', trailing: SoonBadge()),
+                    _PrivacyOptionsRow(),
+                    _Divider(),
+                    _InfoRow(
+                      icon: Icons.restore_rounded,
+                      label: 'Satın Alımları Geri Yükle',
+                      trailing: SoonBadge(),
+                    ),
                   ],
                 ),
               ),
@@ -147,10 +168,41 @@ class SettingsScreen extends StatelessWidget {
                 onPressed: () => _reset(context),
               ),
               const SizedBox(height: 20),
-              const Center(child: Text('Ball Sort Party • v1.0.0', style: AppText.body)),
+              const Center(
+                child: Text('Ball Sort Party • v1.0.0', style: AppText.body),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PrivacyOptionsRow extends StatelessWidget {
+  const _PrivacyOptionsRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final consent = AppScope.adConsentOf(context);
+    if (consent == null) {
+      return const _InfoRow(
+        icon: Icons.tune_rounded,
+        label: 'Reklam gizlilik seçenekleri',
+        trailing: SoonBadge(),
+      );
+    }
+    return ListenableBuilder(
+      listenable: consent,
+      builder: (context, _) => _InfoRow(
+        icon: Icons.tune_rounded,
+        label: 'Reklam gizlilik seçenekleri',
+        trailing: consent.privacyOptionsRequired
+            ? TextButton(
+                onPressed: () => consent.showPrivacyOptions(),
+                child: const Text('AÇ'),
+              )
+            : const Text('Gerekmiyor', style: AppText.body),
       ),
     );
   }
@@ -172,7 +224,13 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-    child: Text(text, style: AppText.label.copyWith(color: AppColors.textMuted, letterSpacing: 1.2)),
+    child: Text(
+      text,
+      style: AppText.label.copyWith(
+        color: AppColors.textMuted,
+        letterSpacing: 1.2,
+      ),
+    ),
   );
 }
 
@@ -233,7 +291,11 @@ class _VolumeRow extends StatelessWidget {
         ),
         SizedBox(
           width: 44,
-          child: Text('%${(value * 100).round()}', style: AppText.label, textAlign: TextAlign.end),
+          child: Text(
+            '%${(value * 100).round()}',
+            style: AppText.label,
+            textAlign: TextAlign.end,
+          ),
         ),
       ],
     );
@@ -241,8 +303,11 @@ class _VolumeRow extends StatelessWidget {
 }
 
 class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.icon, required this.label, required this.trailing});
-
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.trailing,
+  });
 
   final IconData icon;
   final String label;
@@ -256,7 +321,13 @@ class _InfoRow extends StatelessWidget {
         children: [
           Icon(icon, color: AppColors.turquoise),
           const SizedBox(width: 12),
-          Expanded(child: Text(label, style: AppText.label.copyWith(fontSize: 15), overflow: TextOverflow.ellipsis)),
+          Expanded(
+            child: Text(
+              label,
+              style: AppText.label.copyWith(fontSize: 15),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
           const SizedBox(width: 8),
           trailing,
         ],
@@ -277,12 +348,36 @@ class _CloudSaveCard extends StatelessWidget {
       listenable: sync,
       builder: (context, _) {
         final (icon, color, title) = switch (sync.status) {
-          SyncStatus.notConfigured => (Icons.cloud_off_rounded, AppColors.textMuted, 'Yapılandırılmadı'),
-          SyncStatus.connecting => (Icons.cloud_queue_rounded, AppColors.textMuted, 'Bağlanıyor'),
-          SyncStatus.syncing => (Icons.cloud_sync_rounded, AppColors.turquoise, 'Eşitleniyor'),
-          SyncStatus.idle => (Icons.cloud_done_rounded, AppColors.turquoise, 'Eşitlendi'),
-          SyncStatus.offline => (Icons.cloud_off_rounded, AppColors.gold, 'Çevrimdışı'),
-          SyncStatus.error => (Icons.error_outline_rounded, AppColors.pink, 'Eşitleme hatası'),
+          SyncStatus.notConfigured => (
+            Icons.cloud_off_rounded,
+            AppColors.textMuted,
+            'Yapılandırılmadı',
+          ),
+          SyncStatus.connecting => (
+            Icons.cloud_queue_rounded,
+            AppColors.textMuted,
+            'Bağlanıyor',
+          ),
+          SyncStatus.syncing => (
+            Icons.cloud_sync_rounded,
+            AppColors.turquoise,
+            'Eşitleniyor',
+          ),
+          SyncStatus.idle => (
+            Icons.cloud_done_rounded,
+            AppColors.turquoise,
+            'Eşitlendi',
+          ),
+          SyncStatus.offline => (
+            Icons.cloud_off_rounded,
+            AppColors.gold,
+            'Çevrimdışı',
+          ),
+          SyncStatus.error => (
+            Icons.error_outline_rounded,
+            AppColors.pink,
+            'Eşitleme hatası',
+          ),
         };
         final user = sync.user;
         final last = sync.lastSyncedAt;
@@ -295,17 +390,30 @@ class _CloudSaveCard extends StatelessWidget {
                 children: [
                   Icon(icon, color: color),
                   const SizedBox(width: 12),
-                  Expanded(child: Text(title, style: AppText.label.copyWith(fontSize: 15))),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: AppText.label.copyWith(fontSize: 15),
+                    ),
+                  ),
                   if (sync.isConfigured)
                     TextButton(
-                      onPressed: sync.status == SyncStatus.syncing ? null : () => sync.syncNow(force: true),
+                      onPressed: sync.status == SyncStatus.syncing
+                          ? null
+                          : () => sync.syncNow(force: true),
                       child: const Text('Şimdi eşitle'),
                     ),
                 ],
               ),
               if (sync.accountNotice != null) ...[
                 const SizedBox(height: 6),
-                Text(sync.accountNotice!, style: AppText.body.copyWith(fontSize: 13, color: AppColors.gold)),
+                Text(
+                  sync.accountNotice!,
+                  style: AppText.body.copyWith(
+                    fontSize: 13,
+                    color: AppColors.gold,
+                  ),
+                ),
               ],
               if (sync.detail != null) ...[
                 const SizedBox(height: 6),
@@ -318,22 +426,34 @@ class _CloudSaveCard extends StatelessWidget {
                   style: AppText.body.copyWith(fontSize: 13),
                 ),
               ],
-              if (sync.hasPendingChanges && sync.status != SyncStatus.notConfigured) ...[
+              if (sync.hasPendingChanges &&
+                  sync.status != SyncStatus.notConfigured) ...[
                 const SizedBox(height: 4),
-                Text('Gönderilmeyi bekleyen değişiklikler var', style: AppText.body.copyWith(fontSize: 13)),
+                Text(
+                  'Gönderilmeyi bekleyen değişiklikler var',
+                  style: AppText.body.copyWith(fontSize: 13),
+                ),
               ],
               _EconomyStatusLine(AppScope.economyOf(context)),
               if (user != null && user.isAnonymous) ...[
                 const SizedBox(height: 8),
                 Text(
                   'Misafir oyuncu: hesap bağlanmadan cihaz değişiminde veya uygulama silindiğinde kayıt geri yüklenemez.',
-                  style: AppText.body.copyWith(fontSize: 13, color: AppColors.gold),
+                  style: AppText.body.copyWith(
+                    fontSize: 13,
+                    color: AppColors.gold,
+                  ),
                 ),
               ],
               const SizedBox(height: 10),
               const Row(
                 children: [
-                  Expanded(child: Text('Apple / Google hesabı bağla', style: AppText.label)),
+                  Expanded(
+                    child: Text(
+                      'Apple / Google hesabı bağla',
+                      style: AppText.label,
+                    ),
+                  ),
                   SoonBadge(),
                 ],
               ),
@@ -357,21 +477,29 @@ class _EconomyStatusLine extends StatelessWidget {
       listenable: Listenable.merge([economy, economy.progress]),
       builder: (context, _) {
         final p = economy.progress;
-        final where = p.serverEconomy ? 'Altın ve eşyalar: sunucuda' : 'Altın ve eşyalar: bu cihazda';
+        final where = p.serverEconomy
+            ? 'Altın ve eşyalar: sunucuda'
+            : 'Altın ve eşyalar: bu cihazda';
         final lines = [
           where,
-          if (economy.detail != null && economy.status != EconomyStatus.online) economy.detail!,
+          if (economy.detail != null && economy.status != EconomyStatus.online)
+            economy.detail!,
           if (p.serverWallet case final w? when w.escrowCoins > 0)
             '${w.escrowCoins} taşınan altın emanette: her günlük ödülle 100 altın açılır',
-          if (p.pendingRewardCoins > 0) '${p.pendingRewardCoins} altın ödül onay bekliyor',
-          if (economy.pendingOps > 0) '${economy.pendingOps} işlem sunucuya gönderilmeyi bekliyor',
+          if (p.pendingRewardCoins > 0)
+            '${p.pendingRewardCoins} altın ödül onay bekliyor',
+          if (economy.pendingOps > 0)
+            '${economy.pendingOps} işlem sunucuya gönderilmeyi bekliyor',
         ];
         return Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(lines.join('\n'), style: AppText.body.copyWith(fontSize: 13)),
+              Text(
+                lines.join('\n'),
+                style: AppText.body.copyWith(fontSize: 13),
+              ),
               if (economy.status == EconomyStatus.accountChanged)
                 TextButton(
                   onPressed: () => showAccountChangedDialog(context, economy),

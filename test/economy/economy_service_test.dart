@@ -155,6 +155,18 @@ class FakeServer implements EconomyBackend {
   }
 
   @override
+  Future<AdRewardSession?> createAdRewardSession(String rewardType) async {
+    _gate('createAdRewardSession');
+    return AdRewardSession(id: 'ad-session-123', customData: 'ad-session-123', userId: 'test-user');
+  }
+
+  @override
+  Future<bool> isAdRewardCredited(String sessionId) async {
+    _gate('getAdRewardSession');
+    return false;
+  }
+
+  @override
   Future<SyncOpsReply> syncOps(List<EconomyOp> ops) async {
     _gate('syncOps');
     if (hold != null) await hold!.future;

@@ -24,12 +24,12 @@
 //   users/{uid}/economy/state              wallet
 //   users/{uid}/economyRequests/{reqId}    idempotency records
 //   users/{uid}/ledger/{autoId}            audit log of every balance change
-import { randomInt } from 'node:crypto';
+import { createPublicKey, createVerify, randomInt, randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, Timestamp, type DocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { defineBoolean } from 'firebase-functions/params';
 import { logger, setGlobalOptions } from 'firebase-functions/v2';
-import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, onRequest, type CallableRequest } from 'firebase-functions/v2/https';
 
 import * as eco from './economy';
 import { PROOF_LIMITS } from './verify';
@@ -59,12 +59,20 @@ const ENFORCE_APP_CHECK = defineBoolean('ENFORCE_APP_CHECK', {
   description: 'Reject calls without a valid App Check token',
 });
 
+/** Off by default: no server wallet changes before live AdMob SSV setup. */
+const AD_SSV_REWARDS_ENABLED = defineBoolean('AD_SSV_REWARDS_ENABLED', {
+  default: false,
+  description: 'Accept verified AdMob rewarded-ad SSV callbacks and credit wallets',
+});
+
 const db = () => getFirestore();
 const userDoc = (uid: string) => db().collection('users').doc(uid);
 const walletRef = (uid: string) => userDoc(uid).collection('economy').doc('state');
 const progressRef = (uid: string) => userDoc(uid).collection('progress').doc('main');
 const requestRef = (uid: string, id: string) => userDoc(uid).collection('economyRequests').doc(id);
 const ledgerRef = (uid: string) => userDoc(uid).collection('ledger').doc();
+const adSessionRef = (uid: string, id: string) => userDoc(uid).collection('adRewardSessions').doc(id);
+const adTransactionRef = (id: string) => db().collection('adRewardTransactions').doc(id);
 
 // ------------------------------------------------------------------ validation
 
@@ -347,6 +355,196 @@ export const openGift = callable('openGift', async (req) => {
   const d = payload(req.data, ['requestId', 'issuedAtMs']);
   const id = requestId(d.requestId);
   return runSingle('openGift', uid, id, {}, (s, now) => eco.openGift(s, now, (max) => randomInt(max)), issuedAt(d.issuedAtMs));
+});
+
+// ----------------------------------------------------------- rewarded ads/SSV
+
+const AD_SESSION_TTL_MS = 30 * 60_000;
+const ADMOB_VERIFIER_KEYS_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
+let verifierKeys: Promise<Map<string, string>> | null = null;
+
+/** Fetches Google's rotating SSV public keys once per warm function instance. */
+async function googleVerifierKeys(): Promise<Map<string, string>> {
+  verifierKeys ??= (async () => {
+    const response = await fetch(ADMOB_VERIFIER_KEYS_URL);
+    if (!response.ok) throw new Error(`AdMob verifier keys: HTTP ${response.status}`);
+    const body: unknown = await response.json();
+    const entries = body && typeof body === 'object' && Array.isArray((body as { keys?: unknown }).keys)
+      ? (body as { keys: unknown[] }).keys
+      : [];
+    const out = new Map<string, string>();
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const e = entry as Record<string, unknown>;
+      const id = e.keyId ?? e.key_id;
+      // Google currently returns PEM public keys. Accept `publicKey` too so a
+      // documented key-shape change fails closed rather than skipping verify.
+      const key = e.pem ?? e.publicKey;
+      if ((typeof id === 'string' || typeof id === 'number') && typeof key === 'string' && key.length > 0) {
+        out.set(String(id), key);
+      }
+    }
+    if (out.size === 0) throw new Error('AdMob verifier key response had no usable keys');
+    return out;
+  })();
+  try {
+    return await verifierKeys;
+  } catch (e) {
+    verifierKeys = null; // network/key rotation failures may recover later
+    throw e;
+  }
+}
+
+/** Verifies Google's raw-query signature before reading reward fields. */
+async function verifyAdMobSsv(originalUrl: string, keyId: string, signature: string): Promise<boolean> {
+  const query = originalUrl.indexOf('?');
+  if (query < 0) return false;
+  const signed = originalUrl
+    .slice(query + 1)
+    .split('&')
+    .filter((part) => !part.startsWith('signature='))
+    .join('&');
+  const key = (await googleVerifierKeys()).get(keyId);
+  if (!key) return false;
+  try {
+    // Parse with Node's key parser before verification so malformed remote data
+    // cannot be silently treated as a valid signature.
+    // AdMob's published verifier keys are EC P-256 keys. Node's SHA256
+    // verifier selects the ECDSA algorithm from the PEM key.
+    const verifier = createVerify('SHA256');
+    createPublicKey(key);
+    verifier.update(signed, 'utf8');
+    verifier.end();
+    const normalized = signature.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+    return verifier.verify(key, Buffer.from(padded, 'base64'));
+  } catch (_) {
+    return false;
+  }
+}
+
+const queryString = (value: unknown) => (typeof value === 'string' ? value : null);
+
+/** Creates a one-use server binding before the SDK loads a rewarded ad. */
+export const createAdRewardSession = callable('createAdRewardSession', async (req) => {
+  const uid = caller(req);
+  const d = payload(req.data, ['rewardType']);
+  const rewardType = oneOf(d.rewardType, eco.AD_REWARD_TYPES, 'rewardType');
+  // Test and pre-launch environments must not create a path to real currency.
+  if (!AD_SSV_REWARDS_ENABLED.value()) return { enabled: false };
+  const id = randomUUID();
+  const now = Date.now();
+  const wallet = await walletRef(uid).get();
+  if (!wallet.exists) throw notInitialized();
+  await adSessionRef(uid, id).create({
+    uid,
+    rewardType,
+    status: 'issued',
+    createdAtMs: now,
+    expiresAtMs: now + AD_SESSION_TTL_MS,
+    expireAt: Timestamp.fromMillis(now + AD_SESSION_TTL_MS),
+  });
+  // The random session id is opaque and is only useful after a Google-signed
+  // callback; it contains no balance, amount, or client-selected reward data.
+  return { enabled: true, sessionId: id, customData: id, userId: uid };
+});
+
+/** Lets the client wait for a verdict; it never grants the reward itself. */
+export const getAdRewardSession = callable('getAdRewardSession', async (req) => {
+  const uid = caller(req);
+  const id = requestId(payload(req.data, ['sessionId']).sessionId);
+  const session = await adSessionRef(uid, id).get();
+  return { credited: session.exists && session.get('status') === 'credited' };
+});
+
+/**
+ * AdMob's server-to-server callback. Do not expose this as a callable: it is
+ * authenticated by Google's signature and its transaction id, not by a
+ * Firebase user token. A duplicate transaction is a successful no-op.
+ */
+export const admobRewardSsv = onRequest({ cors: false }, async (req, res) => {
+  if (req.method !== 'GET') {
+    res.status(405).send('GET required');
+    return;
+  }
+  if (!AD_SSV_REWARDS_ENABLED.value()) {
+    res.status(503).send('SSV rewards disabled');
+    return;
+  }
+  const keyId = queryString(req.query.key_id);
+  const signature = queryString(req.query.signature);
+  const transactionId = queryString(req.query.transaction_id);
+  const uid = queryString(req.query.user_id);
+  const sessionId = queryString(req.query.custom_data);
+  if (!keyId || !signature || !transactionId || !uid || !sessionId || transactionId.length > 200) {
+    res.status(400).send('invalid callback');
+    return;
+  }
+  let verified = false;
+  try {
+    verified = await verifyAdMobSsv(req.originalUrl, keyId, signature);
+  } catch (e) {
+    logger.error('admob.ssv.key-fetch-failed', { error: String(e) });
+    res.status(503).send('verification unavailable');
+    return;
+  }
+  if (!verified) {
+    logger.warn('admob.ssv.bad-signature', { keyId });
+    res.status(401).send('invalid signature');
+    return;
+  }
+  try {
+    const out = await db().runTransaction(async (tx) => {
+      const [previousTx, sessionSnap, walletSnap] = await tx.getAll(
+        adTransactionRef(transactionId),
+        adSessionRef(uid, sessionId),
+        walletRef(uid),
+      );
+      if (previousTx.exists) {
+        if (previousTx.get('uid') !== uid || previousTx.get('sessionId') !== sessionId) {
+          throw new Error('transaction id conflict');
+        }
+        return { duplicate: true, credited: previousTx.get('status') === 'credited' };
+      }
+      const now = Date.now();
+      if (!sessionSnap.exists || !walletSnap.exists || sessionSnap.get('uid') !== uid || sessionSnap.get('status') !== 'issued') {
+        throw new Error('unknown ad session');
+      }
+      if (sessionSnap.get('expiresAtMs') !== undefined && Number(sessionSnap.get('expiresAtMs')) < now) {
+        throw new Error('expired ad session');
+      }
+      const rewardType = sessionSnap.get('rewardType');
+      if (!(eco.AD_REWARD_TYPES as readonly string[]).includes(String(rewardType))) throw new Error('invalid reward type');
+      let credited = false;
+      let refusal: string | null = null;
+      let state = eco.parseState(walletSnap.data(), now);
+      try {
+        const reward = eco.applyVerifiedAdReward(state, rewardType as eco.AdRewardType, now);
+        state = reward.state;
+        state.rev += 1;
+        saveWallet(tx, uid, state);
+        tx.set(ledgerRef(uid), {
+          kind: 'admob-ssv', requestId: transactionId, delta: reward.delta, result: reward.result,
+          rev: state.rev, atMs: now, at: FieldValue.serverTimestamp(), expireAt: expireAt(now),
+        });
+        credited = true;
+      } catch (e) {
+        if (!(e instanceof eco.EconomyError)) throw e;
+        refusal = e.reason;
+      }
+      tx.create(adTransactionRef(transactionId), {
+        uid, sessionId, status: credited ? 'credited' : 'refused', refusal, atMs: now,
+        expireAt: expireAt(now),
+      });
+      tx.update(adSessionRef(uid, sessionId), { status: credited ? 'credited' : 'refused', transactionId, completedAtMs: now });
+      return { duplicate: false, credited };
+    });
+    logger.info('admob.ssv', { transactionId, uid, duplicate: out.duplicate, credited: out.credited });
+    res.status(200).send('ok');
+  } catch (e) {
+    logger.warn('admob.ssv.rejected', { transactionId, uid, error: String(e) });
+    res.status(400).send('rejected');
+  }
 });
 
 interface OpIn {

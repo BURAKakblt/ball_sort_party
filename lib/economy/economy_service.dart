@@ -62,7 +62,8 @@ class EconomyService extends ChangeNotifier {
     this.autoFlush = true,
     this.flushDelay = const Duration(seconds: 2),
     int Function()? tzOffsetMinutes,
-  }) : _tzOffset = tzOffsetMinutes ?? (() => DateTime.now().timeZoneOffset.inMinutes) {
+  }) : _tzOffset =
+           tzOffsetMinutes ?? (() => DateTime.now().timeZoneOffset.inMinutes) {
     progress.addListener(_onProgressChange);
   }
 
@@ -101,7 +102,9 @@ class EconomyService extends ChangeNotifier {
     if (_status == s && _detail == detail) return;
     _status = s;
     _detail = detail;
-    if (kDebugMode) debugPrint('[economy] ${s.name}${detail == null ? '' : ' — $detail'}');
+    if (kDebugMode) {
+      debugPrint('[economy] ${s.name}${detail == null ? '' : ' — $detail'}');
+    }
     notifyListeners();
   }
 
@@ -110,7 +113,11 @@ class EconomyService extends ChangeNotifier {
   /// Connects the server once the player is signed in. [progressSynced]:
   /// the first switch waits for a successful progress upload, because the
   /// server caps the imported balance by the levels it can see.
-  Future<void> attach(EconomyBackend backend, String uid, {required bool progressSynced}) async {
+  Future<void> attach(
+    EconomyBackend backend,
+    String uid, {
+    required bool progressSynced,
+  }) async {
     // Never send one account's queued ops (or purchases) to another account.
     if (isServer && progress.serverEconomyUid != uid) {
       _backend = null;
@@ -137,21 +144,35 @@ class EconomyService extends ChangeNotifier {
       try {
         // The local balances can be imported only once, into the first account.
         final reply = await b.getEconomy(
-          legacy: progress.legacyImportUsed ? null : progress.legacyWalletForMigration(),
+          legacy: progress.legacyImportUsed
+              ? null
+              : progress.legacyWalletForMigration(),
         );
         progress.enterServerEconomy(uid, reply.wallet);
-        _set(EconomyStatus.online, reply.created ? 'Bakiyen sunucuya taşındı' : null);
+        _set(
+          EconomyStatus.online,
+          reply.created ? 'Bakiyen sunucuya taşındı' : null,
+        );
       } on EconomyUnavailable {
         // Functions not deployed: stay on the local economy, silently.
         _deployed = false;
-        _set(EconomyStatus.local, 'Sunucu ekonomisi henüz etkin değil — ekonomi bu cihazda');
+        _set(
+          EconomyStatus.local,
+          'Sunucu ekonomisi henüz etkin değil — ekonomi bu cihazda',
+        );
         return;
       } on TransientCloudError {
-        _set(EconomyStatus.local, 'Sunucuya ulaşılamadı — ekonomi şimdilik bu cihazda');
+        _set(
+          EconomyStatus.local,
+          'Sunucuya ulaşılamadı — ekonomi şimdilik bu cihazda',
+        );
         return; // retried on the next successful progress sync
       } catch (e) {
         debugPrint('[economy] connect failed: $e');
-        _set(EconomyStatus.local, 'Sunucu ekonomisi başlatılamadı — ekonomi bu cihazda');
+        _set(
+          EconomyStatus.local,
+          'Sunucu ekonomisi başlatılamadı — ekonomi bu cihazda',
+        );
         return;
       }
     }
@@ -168,7 +189,11 @@ class EconomyService extends ChangeNotifier {
     if (next == null) return EconomyOutcome.failed;
     try {
       final reply = await next.backend.getEconomy();
-      progress.replaceServerAccount(next.uid, reply.wallet, reason: 'account-replaced');
+      progress.replaceServerAccount(
+        next.uid,
+        reply.wallet,
+        reason: 'account-replaced',
+      );
       _newAccount = null;
       _backend = next.backend;
       _uid = next.uid;
@@ -224,21 +249,35 @@ class EconomyService extends ChangeNotifier {
         final reply = await b.syncOps(chunk);
         final resolved = {
           for (final op in chunk)
-            if (reply.statuses[op.requestId] case final s? when s != OpStatus.retry) op.requestId,
+            if (reply.statuses[op.requestId] case final s?
+                when s != OpStatus.retry)
+              op.requestId,
         };
         waiting |= resolved.length < chunk.length;
-        if (reply.retryAfter case final w?) wait = wait == null || w < wait ? w : wait;
+        if (reply.retryAfter case final w?) {
+          wait = wait == null || w < wait ? w : wait;
+        }
         progress.applyServerWallet(reply.wallet, resolved: resolved);
       }
       _failures = 0;
-      _set(EconomyStatus.online, waiting ? 'Bazı ödüller sınır nedeniyle daha sonra onaylanacak' : null);
+      _set(
+        EconomyStatus.online,
+        waiting ? 'Bazı ödüller sınır nedeniyle daha sonra onaylanacak' : null,
+      );
       // Rate-limited ops: try again when the server's window reopens.
       if (waiting && autoFlush) {
-        _schedule(wait == null || wait < const Duration(seconds: 30) ? const Duration(seconds: 30) : wait);
+        _schedule(
+          wait == null || wait < const Duration(seconds: 30)
+              ? const Duration(seconds: 30)
+              : wait,
+        );
       }
     } on TransientCloudError {
       _failures++;
-      _set(EconomyStatus.offline, 'Çevrimdışı — kullanımlar ve ödüller cihazda bekliyor');
+      _set(
+        EconomyStatus.offline,
+        'Çevrimdışı — kullanımlar ve ödüller cihazda bekliyor',
+      );
       if (autoFlush) _schedule(SyncOutbox.backoff(_failures));
     } on EconomyRefused catch (e) {
       if (e.wallet != null) progress.applyServerWallet(e.wallet!);
@@ -255,8 +294,11 @@ class EconomyService extends ChangeNotifier {
 
   // ---------------------------------------------------------------- actions
 
-  Future<EconomyOutcome> _server(Future<EconomyReply> Function(String id) send, String id,
-      {void Function(EconomyReply r)? onOk}) async {
+  Future<EconomyOutcome> _server(
+    Future<EconomyReply> Function(String id) send,
+    String id, {
+    void Function(EconomyReply r)? onOk,
+  }) async {
     final b = _backend;
     if (b == null) return EconomyOutcome.offline;
     if (_requesting) return EconomyOutcome.busy;
@@ -270,10 +312,13 @@ class EconomyService extends ChangeNotifier {
     }
   }
 
-  Future<EconomyOutcome> _send(Future<EconomyReply> Function(String id) send, String id,
-      {void Function(EconomyReply r)? onOk}) async {
+  Future<EconomyOutcome> _send(
+    Future<EconomyReply> Function(String id) send,
+    String id, {
+    void Function(EconomyReply r)? onOk,
+  }) async {
     // One automatic retry with the SAME id: safe, the server is idempotent.
-    for (var attempt = 0;; attempt++) {
+    for (var attempt = 0; ; attempt++) {
       try {
         final reply = await send(id);
         progress.applyServerWallet(reply.wallet);
@@ -292,7 +337,10 @@ class EconomyService extends ChangeNotifier {
         };
       } on TransientCloudError {
         if (attempt == 0) continue;
-        _set(EconomyStatus.offline, 'Çevrimdışı — satın alma için bağlantı gerekli');
+        _set(
+          EconomyStatus.offline,
+          'Çevrimdışı — satın alma için bağlantı gerekli',
+        );
         return EconomyOutcome.offline;
       } on EconomyUnavailable {
         return EconomyOutcome.offline;
@@ -305,8 +353,14 @@ class EconomyService extends ChangeNotifier {
 
   /// Buys a shop item with coins.
   Future<EconomyOutcome> buy(ShopItem item) async {
-    if (isServer) return _server((id) => _backend!.purchase(item.name, id), progress.newRequestId('buy'));
-    if ((item == ShopItem.oneLife || item == ShopItem.lifeRefill) && !progress.canBuyLife) {
+    if (isServer) {
+      return _server(
+        (id) => _backend!.purchase(item.name, id),
+        progress.newRequestId('buy'),
+      );
+    }
+    if ((item == ShopItem.oneLife || item == ShopItem.lifeRefill) &&
+        !progress.canBuyLife) {
       return EconomyOutcome.notApplicable;
     }
     final ok = switch (item) {
@@ -331,7 +385,10 @@ class EconomyService extends ChangeNotifier {
   Future<(EconomyOutcome, int)> claimDaily() async {
     if (!isServer) {
       final amount = progress.claimDaily();
-      return (amount > 0 ? EconomyOutcome.success : EconomyOutcome.notYet, amount);
+      return (
+        amount > 0 ? EconomyOutcome.success : EconomyOutcome.notYet,
+        amount,
+      );
     }
     var amount = 0;
     final outcome = await _server(
@@ -345,7 +402,10 @@ class EconomyService extends ChangeNotifier {
   Future<(EconomyOutcome, GiftReward?)> openGift(Random random) async {
     if (!isServer) {
       final gift = progress.openGift(random);
-      return (gift == null ? EconomyOutcome.notYet : EconomyOutcome.success, gift);
+      return (
+        gift == null ? EconomyOutcome.notYet : EconomyOutcome.success,
+        gift,
+      );
     }
     GiftReward? gift;
     final outcome = await _server(
@@ -354,6 +414,52 @@ class EconomyService extends ChangeNotifier {
       onOk: (r) => gift = GiftConfig.byId(r.result['giftId'] as String?),
     );
     return (outcome, gift);
+  }
+
+  /// SSV-backed rewarded ads are available only after server economy is online.
+  /// Keeping the issue/poll protocol here ensures an SDK callback alone can
+  /// never mutate a device wallet.
+  bool get canUseServerVerifiedAds =>
+      isServer &&
+      _backend != null &&
+      _uid != null &&
+      _status == EconomyStatus.online;
+
+  Future<AdRewardSession?> createAdRewardSession(String rewardType) async {
+    if (!canUseServerVerifiedAds) return null;
+    try {
+      return await _backend!.createAdRewardSession(rewardType);
+    } on TransientCloudError {
+      return null;
+    } on EconomyUnavailable {
+      return null;
+    }
+  }
+
+  /// Polls only for the server's verified result. The reward callback from the
+  /// device is merely evidence to start waiting, not a credit instruction.
+  Future<bool> waitForAdReward(
+    AdRewardSession session, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    if (!canUseServerVerifiedAds) return false;
+    final end = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(end)) {
+      try {
+        if (await _backend!.isAdRewardCredited(session.id)) {
+          await refresh();
+          return true;
+        }
+      } on TransientCloudError {
+        return false;
+      } on EconomyUnavailable {
+        return false;
+      } catch (_) {
+        return false;
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    return false;
   }
 
   @override
@@ -378,13 +484,18 @@ String economyMessage(EconomyOutcome o) => switch (o) {
 
 /// Splits queued ops into server calls: at most 50 ops and 60 KB of solution
 /// records per call (the server refuses more).
-List<List<EconomyOp>> chunkOps(List<EconomyOp> ops, {int maxOps = 50, int maxProofChars = 60 * 1024}) {
+List<List<EconomyOp>> chunkOps(
+  List<EconomyOp> ops, {
+  int maxOps = 50,
+  int maxProofChars = 60 * 1024,
+}) {
   final out = <List<EconomyOp>>[];
   var current = <EconomyOp>[];
   var chars = 0;
   for (final op in ops) {
     final size = op.proof?.length ?? 0;
-    if (current.isNotEmpty && (current.length >= maxOps || chars + size > maxProofChars)) {
+    if (current.isNotEmpty &&
+        (current.length >= maxOps || chars + size > maxProofChars)) {
       out.add(current);
       current = [];
       chars = 0;

@@ -42,7 +42,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('OYNA'), findsOneWidget);
 
-      for (final tab in ['Mağaza', 'Seviyeler', 'Koleksiyon', 'Ana Sayfa']) {
+      for (final tab in ['Mağaza', 'Seviyeler', 'Ana Sayfa']) {
         await tester.tap(find.text(tab).last);
         await tester.pump(const Duration(milliseconds: 400));
       }

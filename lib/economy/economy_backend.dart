@@ -2,7 +2,11 @@ import 'wallet.dart';
 
 /// Reply to one economy request.
 class EconomyReply {
-  const EconomyReply({required this.wallet, this.result = const {}, this.replayed = false});
+  const EconomyReply({
+    required this.wallet,
+    this.result = const {},
+    this.replayed = false,
+  });
 
   final ServerWallet wallet;
   final Map<String, Object?> result;
@@ -26,7 +30,11 @@ enum OpStatus {
 }
 
 class SyncOpsReply {
-  const SyncOpsReply({required this.wallet, required this.statuses, this.retryAfter});
+  const SyncOpsReply({
+    required this.wallet,
+    required this.statuses,
+    this.retryAfter,
+  });
 
   final ServerWallet wallet;
   final Map<String, OpStatus> statuses;
@@ -42,6 +50,20 @@ class WalletReply {
 
   /// True when this call created the wallet (one-time migration).
   final bool created;
+}
+
+/// A short-lived, server-issued binding for one rewarded-ad impression.
+/// The client may pass it to AdMob only; it cannot create a grant itself.
+class AdRewardSession {
+  const AdRewardSession({
+    required this.id,
+    required this.customData,
+    required this.userId,
+  });
+
+  final String id;
+  final String customData;
+  final String userId;
 }
 
 /// The server refused the operation; nothing was changed. [wallet] is the
@@ -84,5 +106,10 @@ abstract interface class EconomyBackend {
   Future<EconomyReply> rescue(int level, String requestId);
   Future<EconomyReply> claimDaily(String requestId, int tzOffsetMinutes);
   Future<EconomyReply> openGift(String requestId);
+  Future<AdRewardSession?> createAdRewardSession(String rewardType);
+
+  /// True only after the SSV endpoint has verified Google's signature and
+  /// applied the server-side wallet mutation.
+  Future<bool> isAdRewardCredited(String sessionId);
   Future<SyncOpsReply> syncOps(List<EconomyOp> ops);
 }

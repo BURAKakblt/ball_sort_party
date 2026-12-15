@@ -1,0 +1,6 @@
+# Copy to android/key.properties (gitignored) and fill with your release key.
+storeFile=/absolute/path/to/upload-keystore.jks
+storePassword=CHANGE_ME
+keyAlias=upload
+keyPassword=CHANGE_ME
+# Also set ADMOB_APP_ID_PROD in ~/.gradle/gradle.properties or CI secret.

@@ -15,6 +15,7 @@ class CloudConfig {
     required this.mode,
     required this.emulatorHost,
     required this.releaseBuild,
+    this.productionOptions,
     this.appCheckDebugToken,
   });
 
@@ -22,14 +23,49 @@ class CloudConfig {
     const raw = String.fromEnvironment('CLOUD', defaultValue: 'auto');
     const host = String.fromEnvironment('CLOUD_EMULATOR_HOST');
     const debugToken = String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
-    final mode = CloudMode.values.firstWhere((m) => m.name == raw, orElse: () => CloudMode.auto);
+    const firebaseEnv = String.fromEnvironment(
+      'FIREBASE_ENV',
+      defaultValue: 'dev',
+    );
+    const prodApiKey = String.fromEnvironment('FIREBASE_PROD_API_KEY');
+    const prodAppId = String.fromEnvironment('FIREBASE_PROD_APP_ID');
+    const prodSenderId = String.fromEnvironment(
+      'FIREBASE_PROD_MESSAGING_SENDER_ID',
+    );
+    const prodProjectId = String.fromEnvironment('FIREBASE_PROD_PROJECT_ID');
+    const prodStorageBucket = String.fromEnvironment(
+      'FIREBASE_PROD_STORAGE_BUCKET',
+    );
+    const prodBundleId = String.fromEnvironment('FIREBASE_PROD_IOS_BUNDLE_ID');
+    final mode = CloudMode.values.firstWhere(
+      (m) => m.name == raw,
+      orElse: () => CloudMode.auto,
+    );
+    final productionOptions =
+        firebaseEnv == 'prod' &&
+            prodApiKey.isNotEmpty &&
+            prodAppId.isNotEmpty &&
+            prodSenderId.isNotEmpty &&
+            prodProjectId.isNotEmpty
+        ? FirebaseOptions(
+            apiKey: prodApiKey,
+            appId: prodAppId,
+            messagingSenderId: prodSenderId,
+            projectId: prodProjectId,
+            storageBucket: prodStorageBucket.isEmpty ? null : prodStorageBucket,
+            iosBundleId: prodBundleId.isEmpty ? null : prodBundleId,
+          )
+        : null;
     return CloudConfig(
       mode: mode,
       // The Android emulator reaches the host machine via 10.0.2.2.
       emulatorHost: host.isNotEmpty
           ? host
-          : (defaultTargetPlatform == TargetPlatform.android ? '10.0.2.2' : 'localhost'),
+          : (defaultTargetPlatform == TargetPlatform.android
+                ? '10.0.2.2'
+                : 'localhost'),
       releaseBuild: kReleaseMode,
+      productionOptions: productionOptions,
       appCheckDebugToken: debugToken.isEmpty ? null : debugToken,
     );
   }
@@ -37,6 +73,11 @@ class CloudConfig {
   final CloudMode mode;
   final String emulatorHost;
   final bool releaseBuild;
+
+  /// Release builds may connect only with explicit, build-time PROD options.
+  final FirebaseOptions? productionOptions;
+
+  bool get releaseCloudAllowed => !releaseBuild || productionOptions != null;
 
   /// Optional App Check debug token registered in the console, passed at
   /// build time (`--dart-define=APP_CHECK_DEBUG_TOKEN=...`) so it survives
@@ -47,6 +88,7 @@ class CloudConfig {
   /// Firebase tools it is not a real project: these are NOT credentials and
   /// can't reach any Google server.
   static const demoProjectId = 'demo-ball-sort-party';
+
   /// The native iOS SDK validates option formats: the app id hash must match
   /// the bundle id (so iOS reuses the registered, public iOS app id) and the
   /// API key must look like a real one (a well-formed placeholder that grants
@@ -84,7 +126,11 @@ class CloudConfig {
 }
 
 class AppCheckPlan {
-  const AppCheckPlan({required this.android, required this.apple, required this.isDebug});
+  const AppCheckPlan({
+    required this.android,
+    required this.apple,
+    required this.isDebug,
+  });
 
   final AndroidAppCheckProvider android;
   final AppleAppCheckProvider apple;

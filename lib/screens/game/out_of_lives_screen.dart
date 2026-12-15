@@ -48,16 +48,15 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
     _show(outcome == EconomyOutcome.success, done, economyMessage(outcome));
   }
 
-  /// Rewarded-ad life. Only on the local economy: on the server economy an
-  /// ad reward needs server-side ad verification, which isn't integrated.
+  /// The ad service returns success only after the SSV backend has changed the
+  /// wallet; do not grant a second client-side life in server economy.
   void _adLife() {
     final p = AppScope.read(context);
     if (p.serverEconomy) {
-      _show(false, '', 'Reklam ödülü henüz desteklenmiyor');
+      _show(p.lives > 0, '+1 can!', 'Reklam ödülü doğrulanamadı');
       return;
     }
-    p.addLives(1);
-    _show(true, '+1 can!', '');
+    _show(false, '', 'Reklam ödülleri sunucu bağlantısı gerektirir');
   }
 
   void _show(bool ok, String done, String failure) {
@@ -124,7 +123,9 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
                             const SizedBox(height: 6),
                             Text(
                               next == null ? 'DOLU' : formatDuration(next),
-                              style: AppText.title.copyWith(color: AppColors.turquoise),
+                              style: AppText.title.copyWith(
+                                color: AppColors.turquoise,
+                              ),
                             ),
                             Text(
                               'Her ${PlayerProgress.lifeRegen.inMinutes} dakikada 1 can',
@@ -135,13 +136,18 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
                       ),
                       const Spacer(),
                       const SizedBox(height: 20),
-                      Text('Beklersen canların ücretsiz yenilenir.', style: AppText.body.copyWith(fontSize: 13)),
+                      Text(
+                        'Beklersen canların ücretsiz yenilenir.',
+                        style: AppText.body.copyWith(fontSize: 13),
+                      ),
                       const SizedBox(height: 12),
                       GameButton(
                         label: '+1 CAN  •  ${EconomyConfig.oneLifePrice}',
                         icon: Icons.favorite_rounded,
                         palette: ButtonPalette.gold,
-                        onPressed: p.canBuyLife ? () => _buy(ShopItem.oneLife, '+1 can!') : null,
+                        onPressed: p.canBuyLife
+                            ? () => _buy(ShopItem.oneLife, '+1 can!')
+                            : null,
                       ),
                       const SizedBox(height: 14),
                       GameButton(
@@ -150,18 +156,19 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
                             : 'CANLAR DOLU',
                         icon: Icons.favorite_rounded,
                         palette: ButtonPalette.gold,
-                        onPressed: p.canBuyLife ? () => _buy(ShopItem.lifeRefill, 'Canların doldu!') : null,
+                        onPressed: p.canBuyLife
+                            ? () => _buy(ShopItem.lifeRefill, 'Canların doldu!')
+                            : null,
                       ),
                       const SizedBox(height: 14),
-                      // Rewarded ads are not integrated: the button stays disabled
-                      // until a RewardedAdService reports an ad as ready.
                       _AdLifeButton(onRewarded: _adLife),
                       const SizedBox(height: 14),
                       GameButton(
                         label: 'ANA MENÜ',
                         icon: Icons.home_rounded,
                         palette: ButtonPalette.navy,
-                        onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+                        onPressed: () =>
+                            Navigator.of(context).popUntil((r) => r.isFirst),
                       ),
                       const SizedBox(height: 20),
                     ],
@@ -193,7 +200,9 @@ class _AdLifeButton extends StatelessWidget {
       onPressed: ready
           ? () async {
               // Reward only after the ad SDK confirms completion.
-              if (await ads.show(AdPlacement.extraLife) == AdResult.completed) onRewarded();
+              if (await ads.show(AdPlacement.extraLife) == AdResult.completed) {
+                onRewarded();
+              }
             }
           : null,
     );

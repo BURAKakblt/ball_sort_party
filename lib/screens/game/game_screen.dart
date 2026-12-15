@@ -96,6 +96,7 @@ class _GameScreenState extends State<GameScreen> {
     }
     return false;
   }
+
   GameEngine get _engine => _session.engine;
 
   @override
@@ -107,7 +108,9 @@ class _GameScreenState extends State<GameScreen> {
       _rescue = _session.failReason ?? BoardStatus.deadlock;
       // If the app closed right after a paid rescue, the saved board may be
       // playable already: verify instead of trusting the flag blindly.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _afterRescueAction(quiet: true));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _afterRescueAction(quiet: true),
+      );
     } else if (_session.hasProgress) {
       // The player may have left before the last failure check finished.
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkFailure());
@@ -126,7 +129,10 @@ class _GameScreenState extends State<GameScreen> {
     _audio.play(Sfx.invalid);
     _invalidCount++;
     if (_invalidCount <= 2 && reason == InvalidReason.mismatch) {
-      showToast(context, 'Top yalnızca boş şişeye veya aynı türün üstüne konabilir');
+      showToast(
+        context,
+        'Top yalnızca boş şişeye veya aynı türün üstüne konabilir',
+      );
     } else if (_invalidCount <= 2 && reason == InvalidReason.targetFull) {
       showToast(context, 'Bu şişe dolu!');
     }
@@ -135,7 +141,12 @@ class _GameScreenState extends State<GameScreen> {
   void _onSolved() {
     final stars = widget.level.starsFor(_engine.moveCount);
     final coins = _session.complete(stars); // PLAYING → COMPLETED, once
-    if (coins > 0) Future.delayed(const Duration(milliseconds: 900), () => _audio.play(Sfx.coin));
+    if (coins > 0) {
+      Future.delayed(
+        const Duration(milliseconds: 900),
+        () => _audio.play(Sfx.coin),
+      );
+    }
     setState(() {
       _won = true;
       _rescue = null;
@@ -147,7 +158,13 @@ class _GameScreenState extends State<GameScreen> {
   Future<void> _checkFailure() async {
     if (_session.isFailed || _session.isCompleted) return;
     final status = await _monitor.check(_engine.state, _engine.moveCount);
-    if (!mounted || status == null || _won || _engine.isSolved || _session.isFailed) return;
+    if (!mounted ||
+        status == null ||
+        _won ||
+        _engine.isSolved ||
+        _session.isFailed) {
+      return;
+    }
     _session.fail(status); // PLAYING → FAILED (persisted)
     _audio.play(Sfx.lose);
     setState(() {
@@ -184,16 +201,23 @@ class _GameScreenState extends State<GameScreen> {
 
   // ------------------------------------------------------------------ power-ups
 
-  Future<bool> _confirmPurchase({required String title, required String message, required int price}) async {
+  Future<bool> _confirmPurchase({
+    required String title,
+    required String message,
+    required int price,
+  }) async {
     if (!_progress.canAfford(price)) {
       _audio.play(Sfx.invalid);
       await showGameDialog<void>(
         context,
         title: title,
         header: const CoinIcon(size: 56),
-        message: 'Yeterli altının yok ($price altın gerekli).\n'
+        message:
+            'Yeterli altının yok ($price altın gerekli).\n'
             'Bölümleri tamamlayarak, günlük ödül ve sürpriz hediyelerle altın kazanabilirsin.',
-        actions: const [DialogAction('TAMAM', null, palette: ButtonPalette.navy)],
+        actions: const [
+          DialogAction('TAMAM', null, palette: ButtonPalette.navy),
+        ],
       );
       return false;
     }
@@ -261,7 +285,10 @@ class _GameScreenState extends State<GameScreen> {
       return;
     }
     // Coins are only spent if the shuffle actually happens.
-    if (_progress.spend(EconomyConfig.shufflePrice, () => _game.shuffle(_random))) {
+    if (_progress.spend(
+      EconomyConfig.shufflePrice,
+      () => _game.shuffle(_random),
+    )) {
       _audio.play(Sfx.purchase);
       _closeRescue();
     } else if (mounted) {
@@ -322,12 +349,16 @@ class _GameScreenState extends State<GameScreen> {
       // Paid on the server, keyed by this failure: a retry (or a crash
       // before the board was saved) is never charged twice.
       final id = _session.rescueRequestId;
-      final outcome = id == null ? EconomyOutcome.failed : await _economy.payRescue(widget.level.number, id);
+      final outcome = id == null
+          ? EconomyOutcome.failed
+          : await _economy.payRescue(widget.level.number, id);
       if (!mounted) return;
-      if (outcome == EconomyOutcome.success && _session.applyPaidRescue(_game.addExtraBottle)) {
+      if (outcome == EconomyOutcome.success &&
+          _session.applyPaidRescue(_game.addExtraBottle)) {
         _audio.play(Sfx.purchase);
         await _afterRescueAction();
-      } else if (outcome != EconomyOutcome.success && outcome != EconomyOutcome.busy) {
+      } else if (outcome != EconomyOutcome.success &&
+          outcome != EconomyOutcome.busy) {
         _audio.play(Sfx.invalid);
         showToast(context, economyMessage(outcome));
       }
@@ -335,7 +366,10 @@ class _GameScreenState extends State<GameScreen> {
       return;
     }
     // One atomic, idempotent write: coins + extra bottle + saved board.
-    final result = _session.paidRescue(EconomyConfig.rescueWithCoinsPrice, _game.addExtraBottle);
+    final result = _session.paidRescue(
+      EconomyConfig.rescueWithCoinsPrice,
+      _game.addExtraBottle,
+    );
     if (result == PurchaseResult.success) {
       _audio.play(Sfx.purchase);
       await _afterRescueAction();
@@ -345,9 +379,14 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _adRescue() async {
     final ads = AppScope.adsOf(context);
-    // Reward only on a confirmed completed ad.
-    if (await ads.show(AdPlacement.rescue) != AdResult.completed || !mounted) return;
-    if (_game.addExtraBottle()) await _afterRescueAction();
+    // `completed` means the SSV endpoint credited exactly one extra bottle.
+    if (await ads.show(AdPlacement.rescue) != AdResult.completed || !mounted) {
+      return;
+    }
+    if (_progress.extraBottles > 0 && _game.addExtraBottle()) {
+      _progress.useExtraBottle(); // queued/idempotent server inventory use
+      await _afterRescueAction();
+    }
   }
 
   /// Retrying a FAILED level costs exactly one life (spent once, atomically).
@@ -420,12 +459,31 @@ class _GameScreenState extends State<GameScreen> {
     final choice = await showGameDialog<_Exit>(
       context,
       title: 'DURAKLATILDI',
-      header: const Icon(Icons.pause_circle_filled_rounded, size: 64, color: AppColors.turquoise),
+      header: const Icon(
+        Icons.pause_circle_filled_rounded,
+        size: 64,
+        color: AppColors.turquoise,
+      ),
       actions: const [
         DialogAction('DEVAM ET', _Exit.resume, icon: Icons.play_arrow_rounded),
-        DialogAction('YENİDEN BAŞLAT', _Exit.restart, palette: ButtonPalette.purple, icon: Icons.refresh_rounded),
-        DialogAction('AYARLAR', _Exit.settings, palette: ButtonPalette.navy, icon: Icons.settings_rounded),
-        DialogAction('ANA MENÜ', _Exit.home, palette: ButtonPalette.pink, icon: Icons.home_rounded),
+        DialogAction(
+          'YENİDEN BAŞLAT',
+          _Exit.restart,
+          palette: ButtonPalette.purple,
+          icon: Icons.refresh_rounded,
+        ),
+        DialogAction(
+          'AYARLAR',
+          _Exit.settings,
+          palette: ButtonPalette.navy,
+          icon: Icons.settings_rounded,
+        ),
+        DialogAction(
+          'ANA MENÜ',
+          _Exit.home,
+          palette: ButtonPalette.pink,
+          icon: Icons.home_rounded,
+        ),
       ],
     );
     _game.resumeEngine();
@@ -463,7 +521,10 @@ class _GameScreenState extends State<GameScreen> {
                     onSettings: _openSettings,
                   ),
                   if (widget.level.number == 1 && !_won)
-                    _TutorialHint(moves: _engine.moveCount, selected: _engine.selected != null),
+                    _TutorialHint(
+                      moves: _engine.moveCount,
+                      selected: _engine.selected != null,
+                    ),
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -555,18 +616,37 @@ class _Hud extends StatelessWidget {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [AppColors.violet, Color(0xFF5B34D6)]),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 2),
-                      boxShadow: [BoxShadow(color: AppColors.violet.withValues(alpha: 0.5), blurRadius: 14)],
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 6,
                     ),
-                    child: Text('BÖLÜM $level', style: AppText.heading.copyWith(fontSize: 20)),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppColors.violet, Color(0xFF5B34D6)],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.6),
+                        width: 2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.violet.withValues(alpha: 0.5),
+                          blurRadius: 14,
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      'BÖLÜM $level',
+                      style: AppText.heading.copyWith(fontSize: 20),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text('Hamle: $moves   •   Hedef: $par', style: AppText.body.copyWith(fontSize: 13)),
+                Text(
+                  'Hamle: $moves   •   Hedef: $par',
+                  style: AppText.body.copyWith(fontSize: 13),
+                ),
               ],
             ),
           ),
@@ -643,7 +723,9 @@ class _PowerUpBar extends StatelessWidget {
             child: RoundIconButton(
               icon: Icons.add_box_rounded,
               caption: 'Ekstra Şişe',
-              count: !canAddBottle ? null : (extraBottles > 0 ? '$extraBottles' : '+'),
+              count: !canAddBottle
+                  ? null
+                  : (extraBottles > 0 ? '$extraBottles' : '+'),
               palette: ButtonPalette.gold,
               onPressed: enabled && canAddBottle ? onExtraBottle : null,
             ),
@@ -672,9 +754,18 @@ class _TutorialHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, text) = switch ((moves, selected)) {
-      (0, false) => (Icons.touch_app_rounded, 'En üstünde futbol topu olan şişeye dokun: top yükselir.'),
-      (_, true) => (Icons.south_rounded, 'Şimdi boş şişeye ya da aynı topun üstüne dokun.'),
-      (1 || 2, false) => (Icons.thumb_up_alt_rounded, 'Harika! Aynı türdeki 4 topu aynı şişede topla.'),
+      (0, false) => (
+        Icons.touch_app_rounded,
+        'En üstünde futbol topu olan şişeye dokun: top yükselir.',
+      ),
+      (_, true) => (
+        Icons.south_rounded,
+        'Şimdi boş şişeye ya da aynı topun üstüne dokun.',
+      ),
+      (1 || 2, false) => (
+        Icons.thumb_up_alt_rounded,
+        'Harika! Aynı türdeki 4 topu aynı şişede topla.',
+      ),
       _ => (Icons.emoji_events_rounded, 'Az kaldı! Son topları da yerine koy.'),
     };
     return Padding(
@@ -689,7 +780,9 @@ class _TutorialHint extends StatelessWidget {
             children: [
               Icon(icon, color: AppColors.turquoise, size: 26),
               const SizedBox(width: 10),
-              Expanded(child: Text(text, style: AppText.label.copyWith(fontSize: 14))),
+              Expanded(
+                child: Text(text, style: AppText.label.copyWith(fontSize: 14)),
+              ),
             ],
           ),
         ),

@@ -15,6 +15,9 @@ import 'cloud/sync_service.dart';
 import 'data/player_progress.dart';
 import 'data/progress_store.dart';
 import 'economy/economy_service.dart';
+import 'services/ad_config.dart';
+import 'services/ad_consent_service.dart';
+import 'services/rewarded_ad_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,10 +35,29 @@ Future<void> main() async {
   await audio.init();
   final sync = SyncService(
     progress: progress,
-    outbox: SyncOutbox(SharedPreferencesStore(await SharedPreferences.getInstance())),
+    outbox: SyncOutbox(
+      SharedPreferencesStore(await SharedPreferences.getInstance()),
+    ),
   );
   final economy = EconomyService(progress: progress);
-  runApp(BallSortPartyApp(progress: progress, audio: audio, sync: sync, economy: economy));
+  final consent = AdConsentService();
+  final ads = GoogleRewardedAdService(
+    runtime: AdsRuntime(AdConfig.fromEnvironment(), consent),
+    economy: economy,
+  );
+  runApp(
+    BallSortPartyApp(
+      progress: progress,
+      audio: audio,
+      sync: sync,
+      economy: economy,
+      ads: ads,
+      adConsent: consent,
+    ),
+  );
+  // Loading is non-blocking. Offline/unconfigured builds leave ad controls
+  // disabled and never interrupt game play.
+  unawaited(ads.start());
   // Offline-first: the game is already running; the cloud connects in the
   // background (or reports "not configured") and never blocks play.
   unawaited(startCloud(sync, CloudConfig.fromEnvironment(), economy: economy));

@@ -9,12 +9,11 @@ import '../../core/widgets/backgrounds.dart';
 import '../../core/widgets/game_dialog.dart';
 import '../../economy/economy_service.dart';
 import '../../core/widgets/pressable.dart';
-import '../collection/collection_screen.dart';
 import '../levels/levels_screen.dart';
 import '../shop/shop_screen.dart';
 import 'home_tab.dart';
 
-enum ShellTab { shop, levels, home, collection }
+enum ShellTab { shop, levels, home }
 
 /// Root screen: tab content + bottom navigation.
 class MainShell extends StatefulWidget {
@@ -48,9 +47,16 @@ class _MainShellState extends State<MainShell> {
   /// Tells the player once per session that their guest account is gone.
   void _onEconomy() {
     final e = _economy;
-    if (e == null || e.status != EconomyStatus.accountChanged || _accountDialogShown || !mounted) return;
+    if (e == null ||
+        e.status != EconomyStatus.accountChanged ||
+        _accountDialogShown ||
+        !mounted) {
+      return;
+    }
     _accountDialogShown = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) => showAccountChangedDialog(context, e));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => showAccountChangedDialog(context, e),
+    );
   }
 
   void _select(ShellTab tab) {
@@ -66,7 +72,6 @@ class _MainShellState extends State<MainShell> {
       ShellTab.shop: const ShopScreen(),
       ShellTab.levels: const LevelsScreen(),
       ShellTab.home: HomeTab(onOpenShop: () => _select(ShellTab.shop)),
-      ShellTab.collection: const CollectionScreen(),
     };
     return Scaffold(
       body: GradientBackground(
@@ -82,7 +87,10 @@ class _MainShellState extends State<MainShell> {
                     : FadeTransition(
                         opacity: animation,
                         child: SlideTransition(
-                          position: Tween(begin: const Offset(0, 0.025), end: Offset.zero).animate(animation),
+                          position: Tween(
+                            begin: const Offset(0, 0.025),
+                            end: Offset.zero,
+                          ).animate(animation),
                           child: child,
                         ),
                       ),
@@ -107,7 +115,6 @@ class _BottomNav extends StatelessWidget {
     (ShellTab.shop, Icons.storefront_rounded, 'Mağaza'),
     (ShellTab.levels, Icons.grid_view_rounded, 'Seviyeler'),
     (ShellTab.home, Icons.home_rounded, 'Ana Sayfa'),
-    (ShellTab.collection, Icons.sports_basketball_rounded, 'Koleksiyon'),
   ];
 
   @override
@@ -234,11 +241,15 @@ class _NavItem extends StatelessWidget {
 
 /// Explains that the guest account is no longer valid and lets the player
 /// continue with the new one (or decide later in Settings).
-Future<void> showAccountChangedDialog(BuildContext context, EconomyService economy) async {
+Future<void> showAccountChangedDialog(
+  BuildContext context,
+  EconomyService economy,
+) async {
   final go = await showGameDialog<bool>(
     context,
     title: 'HESAP DEĞİŞTİ',
-    message: '${economy.detail ?? ''}\n\nYeni misafir hesapla devam edersen başlangıç bakiyesiyle '
+    message:
+        '${economy.detail ?? ''}\n\nYeni misafir hesapla devam edersen başlangıç bakiyesiyle '
         'başlarsın. Eski hesabın bilgileri bu cihazda saklanır; Apple/Google hesabı bağlama '
         'geldiğinde kurtarma için kullanılabilir.',
     actions: const [
@@ -249,5 +260,10 @@ Future<void> showAccountChangedDialog(BuildContext context, EconomyService econo
   if (go != true || !context.mounted) return;
   final outcome = await economy.continueWithNewAccount();
   if (!context.mounted) return;
-  showToast(context, outcome == EconomyOutcome.success ? 'Yeni hesapla devam ediliyor' : economyMessage(outcome));
+  showToast(
+    context,
+    outcome == EconomyOutcome.success
+        ? 'Yeni hesapla devam ediliyor'
+        : economyMessage(outcome),
+  );
 }

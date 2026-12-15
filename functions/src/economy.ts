@@ -111,6 +111,11 @@ export interface EconomyState {
   rev: number;
   createdAtMs: number;
   migration: MigrationReport | null;
+  /** Rewarded-ad limits are server-only and reset using UTC server days. */
+  adRewardDay: string | null;
+  adRewardCounts: Record<string, number>;
+  /** Last verified rewarded-ad time, per reward type. */
+  adRewardLastAtMs: Record<string, number>;
 }
 
 /** Why an operation was refused. [retryable] = keep it queued and try later. */
@@ -151,6 +156,8 @@ const clone = (s: EconomyState): EconomyState => ({
   ...s,
   rewardedLevels: { ...s.rewardedLevels },
   rate: Object.fromEntries(Object.entries(s.rate).map(([k, v]) => [k, [v[0], v[1]] as [number, number]])),
+  adRewardCounts: { ...s.adRewardCounts },
+  adRewardLastAtMs: { ...s.adRewardLastAtMs },
 });
 
 /**
@@ -257,7 +264,47 @@ export function newState(now: number): EconomyState {
     rev: 0,
     createdAtMs: now,
     migration: null,
+    adRewardDay: null,
+    adRewardCounts: {},
+    adRewardLastAtMs: {},
   };
+}
+
+export const AD_REWARD_TYPES = ['coins50', 'extraLife', 'rescue'] as const;
+export type AdRewardType = (typeof AD_REWARD_TYPES)[number];
+
+/** Applies a verified AdMob SSV reward. Never call this from client input. */
+export function applyVerifiedAdReward(prev: EconomyState, type: AdRewardType, now: number): OpOutcome {
+  const s = regen(prev, now);
+  const day = new Date(now).toISOString().slice(0, 10);
+  if (s.adRewardDay !== day) {
+    s.adRewardDay = day;
+    s.adRewardCounts = {};
+  }
+  const lastAt = s.adRewardLastAtMs[type];
+  if (lastAt !== undefined && now - lastAt < 2 * MINUTE) {
+    throw new EconomyError('cooldown', 'rewarded ad cooldown');
+  }
+  const count = s.adRewardCounts[type] ?? 0;
+  const limit = type === 'coins50' ? 5 : type === 'extraLife' ? 3 : 3;
+  if (count >= limit) throw new EconomyError('already-claimed', 'rewarded-ad daily limit reached');
+  const before = { coins: s.coins, lives: s.lives, shuffles: s.shuffles, extraBottles: s.extraBottles, undos: s.undos };
+  switch (type) {
+    case 'coins50':
+      s.coins += 50;
+      break;
+    case 'extraLife':
+      if (s.lives >= cfg.maxLives) throw new EconomyError('not-applicable', 'lives already full');
+      s.lives = Math.min(cfg.maxLives, s.lives + 1);
+      if (s.lives >= cfg.maxLives) s.nextLifeAtMs = null;
+      break;
+    case 'rescue':
+      addItem(s, 'extraBottles', 1);
+      break;
+  }
+  s.adRewardCounts[type] = count + 1;
+  s.adRewardLastAtMs[type] = now;
+  return { state: s, result: { rewardType: type }, delta: diff(before, s) };
 }
 
 export function purchase(prev: EconomyState, item: Item, now: number): OpOutcome {
@@ -552,6 +599,20 @@ export function parseState(raw: Record<string, unknown> | undefined, now: number
       if (/^\d+$/.test(k)) rewarded[k] = clampInt(v, 1, 3, 1);
     }
   }
+  const adRewardCounts: Record<string, number> = {};
+  if (d.adRewardCounts && typeof d.adRewardCounts === 'object') {
+    for (const [k, v] of Object.entries(d.adRewardCounts as Record<string, unknown>)) {
+      if ((AD_REWARD_TYPES as readonly string[]).includes(k)) adRewardCounts[k] = clampInt(v, 0, 5, 0);
+    }
+  }
+  const adRewardLastAtMs: Record<string, number> = {};
+  if (d.adRewardLastAtMs && typeof d.adRewardLastAtMs === 'object') {
+    for (const [k, v] of Object.entries(d.adRewardLastAtMs as Record<string, unknown>)) {
+      if ((AD_REWARD_TYPES as readonly string[]).includes(k) && typeof v === 'number' && Number.isFinite(v)) {
+        adRewardLastAtMs[k] = Math.floor(v);
+      }
+    }
+  }
   return {
     schema: 1,
     coins: int('coins'),
@@ -571,6 +632,9 @@ export function parseState(raw: Record<string, unknown> | undefined, now: number
     rev: int('rev', 0, Number.MAX_SAFE_INTEGER),
     createdAtMs: optInt('createdAtMs') ?? now,
     migration: (d.migration as MigrationReport | undefined) ?? null,
+    adRewardDay: /^\d{4}-\d{2}-\d{2}$/.test(optStr('adRewardDay') ?? '') ? optStr('adRewardDay') : null,
+    adRewardCounts,
+    adRewardLastAtMs,
   };
 }
 

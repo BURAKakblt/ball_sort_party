@@ -16,6 +16,10 @@ import '../../economy/economy_service.dart';
 import '../../data/player_progress.dart';
 import '../../game/engine/ball_type.dart';
 import '../../game/render/ball_painter.dart';
+import '../../services/home_banner_ad.dart';
+import '../../services/rewarded_ad_service.dart';
+import '../../services/ad_config.dart';
+import '../../services/ad_consent_service.dart';
 import '../game/launch.dart';
 import '../gifts/gift_screen.dart';
 import 'top_bar.dart';
@@ -62,6 +66,10 @@ class HomeTab extends StatelessWidget {
                         const _DailyRewardCard(),
                         const SizedBox(height: 12),
                         const _GiftCard(),
+                        const SizedBox(height: 12),
+                        const _AdCoinsCard(),
+                        const SizedBox(height: 10),
+                        HomeBannerAd(runtime: _adsRuntime(context)),
                         const SizedBox(height: 16),
                       ],
                     ),
@@ -72,6 +80,51 @@ class HomeTab extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+AdsRuntime _adsRuntime(BuildContext context) {
+  final ads = AppScope.adsOf(context);
+  if (ads is GoogleRewardedAdService) return ads.runtime;
+  // This is only reached by widget tests that install the default disabled
+  // service; an unconfigured runtime renders no banner.
+  return AdsRuntime(AdConfig.disabled, AdConsentService());
+}
+
+class _AdCoinsCard extends StatelessWidget {
+  const _AdCoinsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final ads = AppScope.adsOf(context);
+    return ListenableBuilder(
+      listenable: ads,
+      builder: (context, _) {
+        final ready = ads.isReady(AdPlacement.coins50);
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: GameButton(
+            label: 'REKLAM İZLE  +50 ALTIN',
+            icon: Icons.ondemand_video_rounded,
+            height: 48,
+            palette: ButtonPalette.purple,
+            badge: ready ? null : 'KULLANILAMIYOR',
+            onPressed: ready
+                ? () async {
+                    final result = await ads.show(AdPlacement.coins50);
+                    if (!context.mounted) return;
+                    showToast(
+                      context,
+                      result == AdResult.completed
+                          ? '+50 altın sunucuda hesabına eklendi'
+                          : 'Reklam ödülü doğrulanamadı',
+                    );
+                  }
+                : null,
+          ),
+        );
+      },
     );
   }
 }
@@ -123,9 +176,14 @@ class _LogoState extends State<_Logo> with SingleTickerProviderStateMixin {
                     child: Transform.translate(
                       offset: Offset(
                         0,
-                        -math.sin((_c.value + i / 3) * math.pi * 2).abs() * ballSize * 0.32,
+                        -math.sin((_c.value + i / 3) * math.pi * 2).abs() *
+                            ballSize *
+                            0.32,
                       ),
-                      child: BallView(balls[i], size: i == 1 ? ballSize * 1.15 : ballSize),
+                      child: BallView(
+                        balls[i],
+                        size: i == 1 ? ballSize * 1.15 : ballSize,
+                      ),
                     ),
                   ),
               ],
@@ -151,7 +209,11 @@ class _LogoState extends State<_Logo> with SingleTickerProviderStateMixin {
                 color: Colors.white,
                 shadows: const [
                   Shadow(color: Color(0xFF4722A8), offset: Offset(0, 4)),
-                  Shadow(color: Color(0x88000000), offset: Offset(0, 8), blurRadius: 10),
+                  Shadow(
+                    color: Color(0x88000000),
+                    offset: Offset(0, 8),
+                    blurRadius: 10,
+                  ),
                 ],
               ),
             ),
@@ -163,10 +225,17 @@ class _LogoState extends State<_Logo> with SingleTickerProviderStateMixin {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [AppColors.pink, AppColors.violet]),
+              gradient: const LinearGradient(
+                colors: [AppColors.pink, AppColors.violet],
+              ),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.white, width: 2),
-              boxShadow: [BoxShadow(color: AppColors.pink.withValues(alpha: 0.5), blurRadius: 14)],
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.pink.withValues(alpha: 0.5),
+                  blurRadius: 14,
+                ),
+              ],
             ),
             child: const Text(
               'PARTY',
@@ -185,7 +254,11 @@ class _LogoState extends State<_Logo> with SingleTickerProviderStateMixin {
 }
 
 class _LevelBadge extends StatelessWidget {
-  const _LevelBadge({required this.level, required this.stars, required this.maxStars});
+  const _LevelBadge({
+    required this.level,
+    required this.stars,
+    required this.maxStars,
+  });
 
   final int level;
   final int stars;
@@ -228,7 +301,8 @@ class _PulsingPlayButton extends StatefulWidget {
   State<_PulsingPlayButton> createState() => _PulsingPlayButtonState();
 }
 
-class _PulsingPlayButtonState extends State<_PulsingPlayButton> with SingleTickerProviderStateMixin {
+class _PulsingPlayButtonState extends State<_PulsingPlayButton>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1300),
@@ -243,7 +317,10 @@ class _PulsingPlayButtonState extends State<_PulsingPlayButton> with SingleTicke
   @override
   Widget build(BuildContext context) {
     return ScaleTransition(
-      scale: Tween(begin: 1.0, end: 1.04).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
+      scale: Tween(
+        begin: 1.0,
+        end: 1.04,
+      ).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 320),
         child: GameButton(
@@ -286,7 +363,9 @@ class _DailyRewardCardState extends State<_DailyRewardCard> {
     final (outcome, amount) = await AppScope.economyOf(context).claimDaily();
     if (!mounted || outcome == EconomyOutcome.busy) return;
     if (amount == 0) {
-      if (outcome != EconomyOutcome.notYet) showToast(context, economyMessage(outcome));
+      if (outcome != EconomyOutcome.notYet) {
+        showToast(context, economyMessage(outcome));
+      }
       return;
     }
     AppScope.audioOf(context).play(Sfx.coin);
@@ -294,8 +373,11 @@ class _DailyRewardCardState extends State<_DailyRewardCard> {
       context,
       title: 'GÜNLÜK ÖDÜL!',
       header: const CoinIcon(size: 72),
-      message: '+$amount altın hesabına eklendi.\nYarın tekrar gel, seri ödülün büyüsün!',
-      actions: const [DialogAction('HARİKA', null, palette: ButtonPalette.gold)],
+      message:
+          '+$amount altın hesabına eklendi.\nYarın tekrar gel, seri ödülün büyüsün!',
+      actions: const [
+        DialogAction('HARİKA', null, palette: ButtonPalette.gold),
+      ],
     );
   }
 
@@ -320,11 +402,19 @@ class _DailyRewardCardState extends State<_DailyRewardCard> {
                     shape: BoxShape.circle,
                     gradient: const RadialGradient(
                       center: Alignment(-0.3, -0.4),
-                      colors: [Color(0xFFFFE9A0), AppColors.gold, AppColors.goldDark],
+                      colors: [
+                        Color(0xFFFFE9A0),
+                        AppColors.gold,
+                        AppColors.goldDark,
+                      ],
                     ),
                     border: Border.all(color: Colors.white, width: 2),
                   ),
-                  child: const Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 30),
+                  child: const Icon(
+                    Icons.card_giftcard_rounded,
+                    color: Colors.white,
+                    size: 30,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -378,7 +468,11 @@ class _DailyRewardCardState extends State<_DailyRewardCard> {
 }
 
 class _DayDot extends StatelessWidget {
-  const _DayDot({required this.day, required this.claimed, required this.today});
+  const _DayDot({
+    required this.day,
+    required this.claimed,
+    required this.today,
+  });
 
   final int day;
   final bool claimed;
@@ -399,7 +493,10 @@ class _DayDot extends StatelessWidget {
       ),
       child: claimed
           ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-          : Text('$day', style: AppText.label.copyWith(fontSize: AppSizes.minText)),
+          : Text(
+              '$day',
+              style: AppText.label.copyWith(fontSize: AppSizes.minText),
+            ),
     );
   }
 }
@@ -424,7 +521,9 @@ class _GiftCard extends StatelessWidget {
               SizedBox(
                 width: 60,
                 height: 60,
-                child: CustomPaint(painter: GiftBoxPainter(palette: GiftPalette.all.first)),
+                child: CustomPaint(
+                  painter: GiftBoxPainter(palette: GiftPalette.all.first),
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -478,8 +577,13 @@ class _GiftCountdownState extends State<_GiftCountdown> {
   Widget build(BuildContext context) {
     final p = AppScope.of(context);
     return Text(
-      p.canOpenGift ? 'Ücretsiz kutun hazır!' : 'Sonraki kutu: ${formatDuration(p.timeUntilGift)}',
-      style: AppText.body.copyWith(fontSize: 13, color: p.canOpenGift ? AppColors.turquoise : null),
+      p.canOpenGift
+          ? 'Ücretsiz kutun hazır!'
+          : 'Sonraki kutu: ${formatDuration(p.timeUntilGift)}',
+      style: AppText.body.copyWith(
+        fontSize: 13,
+        color: p.canOpenGift ? AppColors.turquoise : null,
+      ),
     );
   }
 }

@@ -1,1 +1,7 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+// Technical TestFlight beta default: ads/rewarded ads stay disabled until
+// production IDs and SSV are ready. Production archive overrides this from
+// an untracked Prod.xcconfig with ADS_DISABLED=0 and a real app ID.
+ADS_DISABLED=1
+ADMOB_APP_ID=__MISSING_PROD_ADMOB_APP_ID__

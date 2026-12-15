@@ -56,6 +56,28 @@ test('inventory is capped (no infinite farming)', () => {
   rejects(() => eco.purchase(fresh({ coins: 10_000, shuffles: 99 }), 'shuffle', T0), 'not-applicable');
 });
 
+test('verified rewarded ads use server daily limits and never exceed five lives', () => {
+  let coins = fresh({ coins: 0 });
+  for (var i = 0; i < 5; i++) {
+    coins = eco.applyVerifiedAdReward(coins, 'coins50', T0 + i * 120_000).state;
+  }
+  assert.equal(coins.coins, 250);
+  rejects(() => eco.applyVerifiedAdReward(coins, 'coins50', T0 + 5 * 120_000 + 1), 'already-claimed');
+
+  const oneBelow = fresh({ lives: 4, nextLifeAtMs: T0 + 60_000 });
+  const life = eco.applyVerifiedAdReward(oneBelow, 'extraLife', T0).state;
+  assert.equal(life.lives, 5);
+  assert.equal(life.nextLifeAtMs, null);
+  rejects(() => eco.applyVerifiedAdReward(life, 'extraLife', T0 + 120_000), 'not-applicable');
+});
+
+test('verified rewarded ads enforce the two-minute cooldown', () => {
+  const first = eco.applyVerifiedAdReward(fresh({ coins: 0 }), 'coins50', T0).state;
+  rejects(() => eco.applyVerifiedAdReward(first, 'coins50', T0 + 119_999), 'cooldown');
+  const second = eco.applyVerifiedAdReward(first, 'coins50', T0 + 120_000).state;
+  assert.equal(second.coins, 100);
+});
+
 test('lives regenerate on server time: 1 per 20 min, never above max', () => {
   const s = fresh({ lives: 1, nextLifeAtMs: T0 + 20 * 60_000 });
   assert.equal(eco.regen(s, T0 + 19 * 60_000).lives, 1);
