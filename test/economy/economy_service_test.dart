@@ -78,7 +78,13 @@ class FakeServer implements EconomyBackend {
       created = true;
       receivedLegacy = legacy;
       // Same cap idea as the server: never more than plausibly earned.
-      final cap = 200 + 1000 + cleared.fold<int>(0, (a, l) => a + EconomyConfig.levelReward(l, kLevels.length));
+      final cap =
+          200 +
+          1000 +
+          cleared.fold<int>(
+            0,
+            (a, l) => a + EconomyConfig.levelReward(l, kLevels.length),
+          );
       coins = min((legacy?['coins'] as int?) ?? 200, cap);
       shuffles = min((legacy?['shuffles'] as int?) ?? 3, 20);
       extraBottles = min((legacy?['extraBottles'] as int?) ?? 2, 10);
@@ -120,46 +126,62 @@ class FakeServer implements EconomyBackend {
   }
 
   @override
-  Future<EconomyReply> purchase(String item, String requestId) => _op(requestId, 'buy:$item', () {
-    switch (item) {
-      case 'shuffle':
-        _charge(EconomyConfig.shufflePrice);
-        shuffles++;
-      case 'extraBottle':
-        _charge(EconomyConfig.extraBottlePrice);
-        extraBottles++;
-      case 'undoPack':
-        _charge(EconomyConfig.undoPackPrice);
-        undos += EconomyConfig.undoPackSize;
-      case 'oneLife':
-        if (lives >= 5) throw EconomyRefused('not-applicable', wallet);
-        _charge(EconomyConfig.oneLifePrice);
-        lives++;
-      default:
-        throw EconomyRefused('not-applicable', wallet);
-    }
-  });
+  Future<EconomyReply> purchase(String item, String requestId) =>
+      _op(requestId, 'buy:$item', () {
+        switch (item) {
+          case 'shuffle':
+            _charge(EconomyConfig.shufflePrice);
+            shuffles++;
+          case 'extraBottle':
+            _charge(EconomyConfig.extraBottlePrice);
+            extraBottles++;
+          case 'undoPack':
+            _charge(EconomyConfig.undoPackPrice);
+            undos += EconomyConfig.undoPackSize;
+          case 'oneLife':
+            if (lives >= 5) throw EconomyRefused('not-applicable', wallet);
+            _charge(EconomyConfig.oneLifePrice);
+            lives++;
+          default:
+            throw EconomyRefused('not-applicable', wallet);
+        }
+      });
 
   @override
-  Future<EconomyReply> rescue(int level, String requestId) =>
-      _op(requestId, 'rescue:$level', () => _charge(EconomyConfig.rescueWithCoinsPrice));
+  Future<EconomyReply> rescue(int level, String requestId) => _op(
+    requestId,
+    'rescue:$level',
+    () => _charge(EconomyConfig.rescueWithCoinsPrice),
+  );
 
   @override
   Future<EconomyReply> claimDaily(String requestId, int tz) async {
     final r = await _op(requestId, 'daily', () => coins += 50);
-    return EconomyReply(wallet: r.wallet, result: {'amount': 50}, replayed: r.replayed);
+    return EconomyReply(
+      wallet: r.wallet,
+      result: {'amount': 50},
+      replayed: r.replayed,
+    );
   }
 
   @override
   Future<EconomyReply> openGift(String requestId) async {
     final r = await _op(requestId, 'gift', () => coins += 100);
-    return EconomyReply(wallet: r.wallet, result: {'giftId': 'coins100'}, replayed: r.replayed);
+    return EconomyReply(
+      wallet: r.wallet,
+      result: {'giftId': 'coins100'},
+      replayed: r.replayed,
+    );
   }
 
   @override
   Future<AdRewardSession?> createAdRewardSession(String rewardType) async {
     _gate('createAdRewardSession');
-    return AdRewardSession(id: 'ad-session-123', customData: 'ad-session-123', userId: 'test-user');
+    return AdRewardSession(
+      id: 'ad-session-123',
+      customData: 'ad-session-123',
+      userId: 'test-user',
+    );
   }
 
   @override
@@ -181,11 +203,16 @@ class FakeServer implements EconomyBackend {
       if (op.isLevelReward) {
         if (rewarded.contains(op.level)) {
           statuses[op.requestId] = OpStatus.rejected;
-        } else if (op.proof == null || !SolutionProof.solves(kLevels[op.level! - 1], op.proof!)) {
-          statuses[op.requestId] = OpStatus.rejected; // like functions/src/verify.ts
+        } else if (op.proof == null ||
+            !SolutionProof.solves(kLevels[op.level! - 1], op.proof!)) {
+          statuses[op.requestId] =
+              OpStatus.rejected; // like functions/src/verify.ts
         } else {
           rewarded.add(op.level!);
-          coins += EconomyConfig.levelReward(op.level!, kLevels.length); // amount decided here
+          coins += EconomyConfig.levelReward(
+            op.level!,
+            kLevels.length,
+          ); // amount decided here
           statuses[op.requestId] = OpStatus.ok;
         }
       } else {
@@ -206,8 +233,10 @@ class FakeServer implements EconomyBackend {
 }
 
 /// A real solution of [level] as a proof (from the solver).
-String solution(int level) =>
-    const Solver().solve(kLevels[level - 1].createState())!.map((m) => SolutionProof.move(m.from, m.to)).join();
+String solution(int level) => const Solver()
+    .solve(kLevels[level - 1].createState())!
+    .map((m) => SolutionProof.move(m.from, m.to))
+    .join();
 
 void main() {
   late MemoryStore store;
@@ -215,7 +244,8 @@ void main() {
   late FakeServer server;
   DateTime clock() => now;
   PlayerProgress open() => PlayerProgress.withStore(store, clock: clock);
-  EconomyService service(PlayerProgress p) => EconomyService(progress: p, autoFlush: false, tzOffsetMinutes: () => 180);
+  EconomyService service(PlayerProgress p) =>
+      EconomyService(progress: p, autoFlush: false, tzOffsetMinutes: () => 180);
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
   setUp(() {
@@ -224,7 +254,9 @@ void main() {
     server = FakeServer(clock);
   });
 
-  Future<(PlayerProgress, EconomyService)> online({void Function(PlayerProgress p)? before}) async {
+  Future<(PlayerProgress, EconomyService)> online({
+    void Function(PlayerProgress p)? before,
+  }) async {
     final p = open();
     before?.call(p);
     final e = service(p);
@@ -234,7 +266,9 @@ void main() {
 
   group('shared config', () {
     test('functions/src/economy.json matches the app economy', () {
-      final json = jsonDecode(File('functions/src/economy.json').readAsStringSync()) as Map<String, dynamic>;
+      final json = jsonDecode(
+        File('functions/src/economy.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       expect(json['startingCoins'], EconomyConfig.startingCoins);
       expect(json['startingShuffles'], EconomyConfig.startingShuffles);
       expect(json['startingExtraBottles'], EconomyConfig.startingExtraBottles);
@@ -255,22 +289,31 @@ void main() {
       expect(prices['undoPack'], EconomyConfig.undoPackPrice);
       expect(prices['rescueWithCoins'], EconomyConfig.rescueWithCoinsPrice);
       expect(
-        [for (final g in json['giftPool'] as List) '${g['id']}/${g['kind']}/${g['amount']}/${g['weight']}'],
-        [for (final g in GiftConfig.pool) '${g.id}/${g.kind.name}/${g.amount}/${g.weight}'],
+        [
+          for (final g in json['giftPool'] as List)
+            '${g['id']}/${g['kind']}/${g['amount']}/${g['weight']}',
+        ],
+        [
+          for (final g in GiftConfig.pool)
+            '${g.id}/${g.kind.name}/${g.amount}/${g.weight}',
+        ],
       );
     });
   });
 
   group('local economy (no server)', () {
-    test('without a backend everything works on the device as before', () async {
-      final p = open();
-      final e = service(p);
-      expect(await e.buy(ShopItem.shuffle), EconomyOutcome.success);
-      expect(p.coins, 50);
-      expect(p.shuffles, 4);
-      expect((await e.claimDaily()).$2, 50);
-      expect(p.serverEconomy, isFalse);
-    });
+    test(
+      'without a backend everything works on the device as before',
+      () async {
+        final p = open();
+        final e = service(p);
+        expect(await e.buy(ShopItem.shuffle), EconomyOutcome.success);
+        expect(p.coins, 50);
+        expect(p.shuffles, 4);
+        expect((await e.claimDaily()).$2, 50);
+        expect(p.serverEconomy, isFalse);
+      },
+    );
 
     test('functions not deployed → stays local, nothing changes', () async {
       server.deployed = false;
@@ -278,7 +321,11 @@ void main() {
       expect(p.serverEconomy, isFalse);
       expect(e.status, EconomyStatus.local);
       expect(p.coins, 200);
-      expect(await e.buy(ShopItem.undoPack), EconomyOutcome.success, reason: 'local shop still works');
+      expect(
+        await e.buy(ShopItem.undoPack),
+        EconomyOutcome.success,
+        reason: 'local shop still works',
+      );
     });
 
     test('waits for the first progress upload before switching', () async {
@@ -312,32 +359,42 @@ void main() {
         expect(restarted.canClaimLocalAdReward('coins50'), isFalse);
       });
 
-      test('life ads are capped at three per day and never exceed five lives', () async {
-        final p = open();
-        final e = service(p);
-        expect(e.grantLocalAdReward('extraLife'), isFalse, reason: 'full lives');
-        expect(p.loseLife(), isTrue);
-        for (var i = 0; i < EconomyConfig.adLivesDailyLimit; i++) {
-          expect(e.grantLocalAdReward('extraLife'), isTrue);
-          if (i + 1 < EconomyConfig.adLivesDailyLimit) {
-            expect(p.loseLife(), isTrue);
+      test(
+        'life ads are capped at three per day and never exceed five lives',
+        () async {
+          final p = open();
+          final e = service(p);
+          expect(
+            e.grantLocalAdReward('extraLife'),
+            isFalse,
+            reason: 'full lives',
+          );
+          expect(p.loseLife(), isTrue);
+          for (var i = 0; i < EconomyConfig.adLivesDailyLimit; i++) {
+            expect(e.grantLocalAdReward('extraLife'), isTrue);
+            if (i + 1 < EconomyConfig.adLivesDailyLimit) {
+              expect(p.loseLife(), isTrue);
+            }
           }
-        }
-        expect(p.lives, PlayerProgress.maxLives);
-        expect(e.grantLocalAdReward('extraLife'), isFalse);
-      });
+          expect(p.lives, PlayerProgress.maxLives);
+          expect(e.grantLocalAdReward('extraLife'), isFalse);
+        },
+      );
 
-      test('rescue ads grant one bottle at most three times and persist', () async {
-        final p = open();
-        final e = service(p);
-        for (var i = 0; i < EconomyConfig.adRescueDailyLimit; i++) {
-          expect(e.grantLocalAdReward('rescue'), isTrue);
-        }
-        expect(p.extraBottles, EconomyConfig.startingExtraBottles + 3);
-        expect(e.grantLocalAdReward('rescue'), isFalse);
-        await settle();
-        expect(open().extraBottles, p.extraBottles);
-      });
+      test(
+        'rescue ads consume the daily allowance without creating inventory',
+        () async {
+          final p = open();
+          final e = service(p);
+          for (var i = 0; i < EconomyConfig.adRescueDailyLimit; i++) {
+            expect(e.grantLocalAdReward('rescue'), isTrue);
+          }
+          expect(p.extraBottles, EconomyConfig.startingExtraBottles);
+          expect(e.grantLocalAdReward('rescue'), isFalse);
+          await settle();
+          expect(open().extraBottles, EconomyConfig.startingExtraBottles);
+        },
+      );
 
       test('all local ad counters reset on the next UTC day', () {
         final p = open();
@@ -350,23 +407,39 @@ void main() {
   });
 
   group('migration', () {
-    test('local balances are offered once; the server decides; backup kept', () async {
-      final (p, e) = await online(before: (p) {
-        p.completeLevel(1, 3); // +20 → 220
-        p.useShuffle(); // 2
-      });
-      expect(server.receivedLegacy?['coins'], 220);
-      expect(server.receivedLegacy?['shuffles'], 2);
-      expect(p.serverEconomy, isTrue);
-      expect(p.coins, 220);
-      expect(p.legacyWalletBackup?['coins'], 220, reason: 'old local values kept');
-      expect(e.status, EconomyStatus.online);
-    });
+    test(
+      'local balances are offered once; the server decides; backup kept',
+      () async {
+        final (p, e) = await online(
+          before: (p) {
+            p.completeLevel(1, 3); // +20 → 220
+            p.useShuffle(); // 2
+          },
+        );
+        expect(server.receivedLegacy?['coins'], 220);
+        expect(server.receivedLegacy?['shuffles'], 2);
+        expect(p.serverEconomy, isTrue);
+        expect(p.coins, 220);
+        expect(
+          p.legacyWalletBackup?['coins'],
+          220,
+          reason: 'old local values kept',
+        );
+        expect(e.status, EconomyStatus.online);
+      },
+    );
 
     test('an inflated local balance is capped by the server', () async {
-      store.data['player_progress'] = jsonEncode({'schema': 3, 'coins': 999999, 'shuffles': 500});
+      store.data['player_progress'] = jsonEncode({
+        'schema': 3,
+        'coins': 999999,
+        'shuffles': 500,
+      });
       final (p, _) = await online();
-      expect(p.coins, 1200); // instant cap (the server also escrows up to 5,000 more)
+      expect(
+        p.coins,
+        1200,
+      ); // instant cap (the server also escrows up to 5,000 more)
       expect(p.shuffles, 20);
       expect(p.legacyWalletBackup?['coins'], 999999);
     });
@@ -381,12 +454,15 @@ void main() {
   });
 
   group('server economy: purchases need the server', () {
-    test('success only after the server confirmed; amounts from the server', () async {
-      final (p, e) = await online();
-      expect(await e.buy(ShopItem.extraBottle), EconomyOutcome.success);
-      expect(p.coins, 0);
-      expect(p.extraBottles, 3);
-    });
+    test(
+      'success only after the server confirmed; amounts from the server',
+      () async {
+        final (p, e) = await online();
+        expect(await e.buy(ShopItem.extraBottle), EconomyOutcome.success);
+        expect(p.coins, 0);
+        expect(p.extraBottles, 3);
+      },
+    );
 
     test('offline: nothing is bought, nothing is charged', () async {
       final (p, e) = await online();
@@ -399,13 +475,16 @@ void main() {
       expect(p.coins, 200, reason: 'no optimistic daily reward or gift');
     });
 
-    test('a timeout is retried once with the SAME request id (charged once)', () async {
-      final (p, e) = await online();
-      server.transientFailures = 1;
-      expect(await e.buy(ShopItem.shuffle), EconomyOutcome.success);
-      expect(p.coins, 50);
-      expect(server.processed.length, 1);
-    });
+    test(
+      'a timeout is retried once with the SAME request id (charged once)',
+      () async {
+        final (p, e) = await online();
+        server.transientFailures = 1;
+        expect(await e.buy(ShopItem.shuffle), EconomyOutcome.success);
+        expect(p.coins, 50);
+        expect(server.processed.length, 1);
+      },
+    );
 
     test('insufficient coins → refused, the real wallet is shown', () async {
       final (p, e) = await online();
@@ -441,31 +520,34 @@ void main() {
   });
 
   group('server economy: offline play', () {
-    test('items and lives are usable offline, queued, and survive a restart', () async {
-      final (p, e) = await online();
-      server.online = false;
-      expect(p.useShuffle(), isTrue);
-      expect(p.useUndo(), isTrue);
-      expect(p.loseLife(), isTrue);
-      expect(p.shuffles, 2);
-      expect(p.lives, 4);
-      expect(p.pendingEconomyOps, hasLength(3));
-      await e.flush();
-      expect(e.status, EconomyStatus.offline);
-      expect(p.pendingEconomyOps, hasLength(3), reason: 'kept for later');
-      await settle();
+    test(
+      'items and lives are usable offline, queued, and survive a restart',
+      () async {
+        final (p, e) = await online();
+        server.online = false;
+        expect(p.useShuffle(), isTrue);
+        expect(p.useUndo(), isTrue);
+        expect(p.loseLife(), isTrue);
+        expect(p.shuffles, 2);
+        expect(p.lives, 4);
+        expect(p.pendingEconomyOps, hasLength(3));
+        await e.flush();
+        expect(e.status, EconomyStatus.offline);
+        expect(p.pendingEconomyOps, hasLength(3), reason: 'kept for later');
+        await settle();
 
-      // App restarted, connection back.
-      final p2 = open();
-      expect(p2.pendingEconomyOps, hasLength(3));
-      expect(p2.shuffles, 2);
-      server.online = true;
-      final e2 = service(p2);
-      await e2.attach(server, 'uid-1', progressSynced: true);
-      expect(p2.pendingEconomyOps, isEmpty);
-      expect([server.shuffles, server.undos, server.lives], [2, 4, 4]);
-      expect(p2.shuffles, 2);
-    });
+        // App restarted, connection back.
+        final p2 = open();
+        expect(p2.pendingEconomyOps, hasLength(3));
+        expect(p2.shuffles, 2);
+        server.online = true;
+        final e2 = service(p2);
+        await e2.attach(server, 'uid-1', progressSynced: true);
+        expect(p2.pendingEconomyOps, isEmpty);
+        expect([server.shuffles, server.undos, server.lives], [2, 4, 4]);
+        expect(p2.shuffles, 2);
+      },
+    );
 
     test('a use the server can not cover is dropped and the view follows the server', () async {
       final (p, e) = await online();
@@ -486,7 +568,11 @@ void main() {
       expect(p.coins, 200, reason: 'not credited before the server accepts it');
       expect(p.pendingRewardCoins, 20);
       expect(p.isRewardPending(1), isTrue);
-      expect(p.pendingEconomyOps.single.proof, solution(1), reason: 'solution queued with the claim');
+      expect(
+        p.pendingEconomyOps.single.proof,
+        solution(1),
+        reason: 'solution queued with the claim',
+      );
 
       server.online = true;
       await e.flush();
@@ -539,26 +625,48 @@ void main() {
       await e2.attach(server, 'uid-new', progressSynced: true);
       expect(e2.status, EconomyStatus.accountChanged);
       expect(await e2.continueWithNewAccount(), EconomyOutcome.success);
-      expect(server.receivedLegacy, isNull, reason: 'nothing imported from another account');
+      expect(
+        server.receivedLegacy,
+        isNull,
+        reason: 'nothing imported from another account',
+      );
       expect(p.serverEconomyUid, 'uid-new');
-      expect(p.pendingEconomyOps, isEmpty, reason: 'old ops never sent to the new account');
+      expect(
+        p.pendingEconomyOps,
+        isEmpty,
+        reason: 'old ops never sent to the new account',
+      );
       expect(p.archivedEconomies.single['uid'], oldUid);
       expect((p.archivedEconomies.single['pending'] as List), hasLength(1));
       expect(p.isCleared(1), isTrue, reason: 'local progress kept');
-      expect(p.legacyWalletBackup?['coins'], 220, reason: 'original local backup kept');
+      expect(
+        p.legacyWalletBackup?['coins'],
+        220,
+        reason: 'original local backup kept',
+      );
       expect(e2.status, EconomyStatus.online);
       await settle();
-      expect(open().archivedEconomies, hasLength(1), reason: 'archive persisted');
+      expect(
+        open().archivedEconomies,
+        hasLength(1),
+        reason: 'archive persisted',
+      );
     });
 
-    test('an invalid or missing solution is refused and never credited', () async {
-      final (p, e) = await online();
-      expect(p.completeLevel(2, 3, proof: solution(1)), greaterThan(0));
-      expect(p.completeLevel(3, 3), greaterThan(0)); // no record (e.g. an old attempt)
-      await e.flush();
-      expect(p.pendingEconomyOps, isEmpty);
-      expect(p.coins, 200);
-    });
+    test(
+      'an invalid or missing solution is refused and never credited',
+      () async {
+        final (p, e) = await online();
+        expect(p.completeLevel(2, 3, proof: solution(1)), greaterThan(0));
+        expect(
+          p.completeLevel(3, 3),
+          greaterThan(0),
+        ); // no record (e.g. an old attempt)
+        await e.flush();
+        expect(p.pendingEconomyOps, isEmpty);
+        expect(p.coins, 200);
+      },
+    );
 
     test('rate limited purchase: no success, a clear message', () async {
       final (_, e) = await online();
@@ -571,42 +679,61 @@ void main() {
     test('queued ops are split by count and by solution size', () {
       final ops = [
         for (var i = 0; i < 120; i++) EconomyOp.consume('u$i', Consumable.undo),
-        for (var i = 0; i < 9; i++) EconomyOp.levelReward('l$i', 1, 3, 20, proof: '0' * 8000),
+        for (var i = 0; i < 9; i++)
+          EconomyOp.levelReward('l$i', 1, 3, 20, proof: '0' * 8000),
       ];
       final chunks = chunkOps(ops);
       expect(chunks.every((c) => c.length <= 50), isTrue);
-      expect(chunks.every((c) => c.fold(0, (a, o) => a + (o.proof?.length ?? 0)) <= 60 * 1024), isTrue);
-      expect(chunks.expand((c) => c).map((o) => o.requestId), ops.map((o) => o.requestId));
+      expect(
+        chunks.every(
+          (c) => c.fold(0, (a, o) => a + (o.proof?.length ?? 0)) <= 60 * 1024,
+        ),
+        isTrue,
+      );
+      expect(
+        chunks.expand((c) => c).map((o) => o.requestId),
+        ops.map((o) => o.requestId),
+      );
     });
 
-    test('purchase applied but reply lost: same id retried, charged once', () async {
-      final (p, e) = await online();
-      server.lostReplies = 1;
-      expect(await e.buy(ShopItem.shuffle), EconomyOutcome.success);
-      expect(server.coins, 50);
-      expect(server.processed, hasLength(1));
-      expect(p.coins, 50);
-    });
+    test(
+      'purchase applied but reply lost: same id retried, charged once',
+      () async {
+        final (p, e) = await online();
+        server.lostReplies = 1;
+        expect(await e.buy(ShopItem.shuffle), EconomyOutcome.success);
+        expect(server.coins, 50);
+        expect(server.processed, hasLength(1));
+        expect(p.coins, 50);
+      },
+    );
 
-    test('queued uses applied but reply lost: next flush replays, nothing twice', () async {
-      final (p, e) = await online();
-      server.online = false;
-      p
-        ..useShuffle()
-        ..useShuffle();
-      server
-        ..online = true
-        ..lostReplies = 1;
-      await e.flush();
-      expect(e.status, EconomyStatus.offline);
-      expect(server.shuffles, 1, reason: 'applied on the server');
-      expect(p.pendingEconomyOps, hasLength(2), reason: 'client could not know');
-      expect(p.shuffles, 1, reason: 'view never double-subtracts');
-      await e.flush();
-      expect(p.pendingEconomyOps, isEmpty);
-      expect(server.shuffles, 1, reason: 'replay did not consume again');
-      expect(p.shuffles, 1);
-    });
+    test(
+      'queued uses applied but reply lost: next flush replays, nothing twice',
+      () async {
+        final (p, e) = await online();
+        server.online = false;
+        p
+          ..useShuffle()
+          ..useShuffle();
+        server
+          ..online = true
+          ..lostReplies = 1;
+        await e.flush();
+        expect(e.status, EconomyStatus.offline);
+        expect(server.shuffles, 1, reason: 'applied on the server');
+        expect(
+          p.pendingEconomyOps,
+          hasLength(2),
+          reason: 'client could not know',
+        );
+        expect(p.shuffles, 1, reason: 'view never double-subtracts');
+        await e.flush();
+        expect(p.pendingEconomyOps, isEmpty);
+        expect(server.shuffles, 1, reason: 'replay did not consume again');
+        expect(p.shuffles, 1);
+      },
+    );
 
     test('overlapping flushes send the queue once', () async {
       final (p, e) = await online();
@@ -624,31 +751,38 @@ void main() {
       expect(server.undos, 4);
     });
 
-    test('a use made while a flush is in flight stays queued and counted', () async {
-      final (p, e) = await online();
-      server.online = false;
-      p.useShuffle();
-      server
-        ..online = true
-        ..hold = Completer<void>();
-      final f = e.flush();
-      p.useUndo(); // played on while the request is in flight
-      server.hold!.complete();
-      await f;
-      expect(p.pendingEconomyOps.map((o) => o.kind), [Consumable.undo]);
-      expect(server.shuffles, 2);
-      expect(server.undos, 5, reason: 'not sent yet');
-      expect(p.undos, 4, reason: 'server value minus the queued use');
-      server.hold = null;
-      await e.flush();
-      expect(server.undos, 4);
-      expect(p.pendingEconomyOps, isEmpty);
-    });
+    test(
+      'a use made while a flush is in flight stays queued and counted',
+      () async {
+        final (p, e) = await online();
+        server.online = false;
+        p.useShuffle();
+        server
+          ..online = true
+          ..hold = Completer<void>();
+        final f = e.flush();
+        p.useUndo(); // played on while the request is in flight
+        server.hold!.complete();
+        await f;
+        expect(p.pendingEconomyOps.map((o) => o.kind), [Consumable.undo]);
+        expect(server.shuffles, 2);
+        expect(server.undos, 5, reason: 'not sent yet');
+        expect(p.undos, 4, reason: 'server value minus the queued use');
+        server.hold = null;
+        await e.flush();
+        expect(server.undos, 4);
+        expect(p.pendingEconomyOps, isEmpty);
+      },
+    );
 
     test('an older wallet never overwrites a newer one', () async {
       final (p, e) = await online();
       await e.buy(ShopItem.shuffle); // rev 2, coins 50
-      final stale = ServerWallet.fromJson({...server.wallet.toJson(), 'coins': 999, 'rev': 1})!;
+      final stale = ServerWallet.fromJson({
+        ...server.wallet.toJson(),
+        'coins': 999,
+        'rev': 1,
+      })!;
       p.applyServerWallet(stale);
       expect(p.coins, 50);
     });

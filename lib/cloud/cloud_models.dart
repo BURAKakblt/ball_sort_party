@@ -58,6 +58,7 @@ class CloudProgress {
     required this.unlockedLevel,
     required this.levels,
     required this.runs,
+    this.runDeletes = const {},
     this.updatedAtMs = 0,
     this.deviceId,
   });
@@ -71,6 +72,10 @@ class CloudProgress {
 
   /// Unfinished attempts (PLAYING / FAILED) per level.
   final Map<int, LevelRun> runs;
+
+  /// Tombstones for explicitly abandoned attempts. A remote run at or before
+  /// this timestamp must not resurrect after a menu exit or restart.
+  final Map<int, int> runDeletes;
   final int updatedAtMs;
   final String? deviceId;
 
@@ -84,6 +89,8 @@ class CloudProgress {
       for (final e in runs.entries)
         if (e.value.extraBottlesAdded == 0) '${e.key}': e.value.toJson(),
     },
+    if (runDeletes.isNotEmpty)
+      'runDeletes': {for (final e in runDeletes.entries) '${e.key}': e.value},
     'updatedAtMs': updatedAtMs,
     if (deviceId != null) 'deviceId': deviceId,
   };
@@ -114,6 +121,17 @@ class CloudProgress {
         if (n != null && r != null) runs[n] = r;
       }
     }
+    final runDeletes = <int, int>{};
+    final rawDeletes = json['runDeletes'];
+    if (rawDeletes is Map) {
+      for (final e in rawDeletes.entries) {
+        final n = asLevel(e.key);
+        final at = e.value;
+        if (n != null && at is num && at.toInt() > 0) {
+          runDeletes[n] = at.toInt();
+        }
+      }
+    }
     final unlocked = json['unlockedLevel'];
     final at = json['updatedAtMs'];
     final device = json['deviceId'];
@@ -123,6 +141,7 @@ class CloudProgress {
           : 1,
       levels: levels,
       runs: runs,
+      runDeletes: runDeletes,
       updatedAtMs: at is num ? at.toInt() : 0,
       deviceId: device is String ? device : null,
     );

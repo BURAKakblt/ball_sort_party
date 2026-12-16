@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'build_identity.dart';
 import 'audio/audio_service.dart';
 import 'audio/audioplayers_backend.dart';
 import 'cloud/cloud_bootstrap.dart';
@@ -21,6 +22,7 @@ import 'services/rewarded_ad_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  BuildIdentity.trace();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(

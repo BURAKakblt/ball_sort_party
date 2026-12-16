@@ -29,12 +29,34 @@ class ProgressMerge {
       levels[n] = mergeRecord(n, a.levels[n], b.levels[n])!;
     }
     final runs = <int, LevelRun>{};
+    final runDeletes = <int, int>{};
+    for (final n in {...a.runDeletes.keys, ...b.runDeletes.keys}) {
+      final at = [a.runDeletes[n], b.runDeletes[n]].whereType<int>().fold<int?>(
+        null,
+        (best, value) => best == null ? value : max(best, value),
+      );
+      if (at != null) runDeletes[n] = at;
+    }
     for (final n in {...a.runs.keys, ...b.runs.keys}) {
-      final run = mergeRun(a.runs[n], b.runs[n]);
+      final deletedAt = runDeletes[n];
+      LevelRun? eligible(LevelRun? candidate) {
+        if (candidate == null) return null;
+        if (deletedAt != null && (candidate.updatedAtMs ?? 0) <= deletedAt) {
+          return null;
+        }
+        return candidate;
+      }
+
+      // Filter each side before revision comparison. A stale remote attempt
+      // may have a higher revision than a new local attempt after an explicit
+      // abandon, but the tombstone must still win.
+      final run = mergeRun(eligible(a.runs[n]), eligible(b.runs[n]));
       if (run == null) continue;
       final done = levels[n]?.completedAtMs;
       final saved = run.updatedAtMs;
-      if (done != null && saved != null && saved <= done) continue; // finished elsewhere
+      if (done != null && saved != null && saved <= done) {
+        continue; // finished elsewhere
+      }
       runs[n] = run;
     }
     var unlocked = max(a.unlockedLevel, b.unlockedLevel);
@@ -46,12 +68,17 @@ class ProgressMerge {
       unlockedLevel: unlocked,
       levels: levels,
       runs: runs,
+      runDeletes: runDeletes,
       updatedAtMs: max(a.updatedAtMs, b.updatedAtMs),
       deviceId: a.deviceId ?? b.deviceId,
     );
   }
 
-  CloudLevelRecord? mergeRecord(int level, CloudLevelRecord? a, CloudLevelRecord? b) {
+  CloudLevelRecord? mergeRecord(
+    int level,
+    CloudLevelRecord? a,
+    CloudLevelRecord? b,
+  ) {
     if (a == null) return b;
     if (b == null) return a;
     final current = currentSigs[level];
@@ -68,7 +95,11 @@ class ProgressMerge {
     }
     // Same stars: deterministic choice so merge(a,b) == merge(b,a).
     final sig = a.sig.compareTo(b.sig) <= 0 ? a.sig : b.sig;
-    return CloudLevelRecord(stars: a.stars, sig: sig, completedAtMs: latest(a.completedAtMs, b.completedAtMs));
+    return CloudLevelRecord(
+      stars: a.stars,
+      sig: sig,
+      completedAtMs: latest(a.completedAtMs, b.completedAtMs),
+    );
   }
 
   static LevelRun? mergeRun(LevelRun? a, LevelRun? b) {

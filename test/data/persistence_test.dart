@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:async';
 
 import 'package:ball_sort_party/data/economy_config.dart';
 import 'package:ball_sort_party/data/player_progress.dart';
@@ -30,6 +31,25 @@ class MemoryStore implements ProgressStore {
   Future<void> remove(String key) async => data.remove(key);
 }
 
+/// First write blocks so a later menu-abandon write can overtake it in the
+/// regression test. A real SharedPreferences store preserves call order; this
+/// fake models the out-of-order completion that exposed the device bug.
+class BlockingFirstStore extends MemoryStore {
+  final released = Completer<void>();
+  bool _blocked = false;
+
+  @override
+  Future<bool> write(String key, String value) async {
+    writes++;
+    if (!_blocked) {
+      _blocked = true;
+      await released.future;
+    }
+    data[key] = value;
+    return true;
+  }
+}
+
 void main() {
   late MemoryStore store;
   final now = DateTime(2026, 11, 9, 12);
@@ -54,7 +74,10 @@ void main() {
       final s = failed(p);
       await settle();
       final before = store.writes;
-      final r = s.paidRescue(EconomyConfig.rescueWithCoinsPrice, s.engine.addExtraBottle);
+      final r = s.paidRescue(
+        EconomyConfig.rescueWithCoinsPrice,
+        s.engine.addExtraBottle,
+      );
       await settle();
       expect(r, PurchaseResult.success);
       expect(store.writes - before, 1);
@@ -89,7 +112,10 @@ void main() {
       final p = open();
       final s = failed(p);
       s.engine.addExtraBottle(); // slot already used
-      final r = s.paidRescue(EconomyConfig.rescueWithCoinsPrice, s.engine.addExtraBottle);
+      final r = s.paidRescue(
+        EconomyConfig.rescueWithCoinsPrice,
+        s.engine.addExtraBottle,
+      );
       expect(r, PurchaseResult.notApplicable);
       expect(p.coins, EconomyConfig.startingCoins);
     });
@@ -98,32 +124,41 @@ void main() {
       final p = open();
       p.spend(150, () => true); // 50 left
       final s = failed(p);
-      final r = s.paidRescue(EconomyConfig.rescueWithCoinsPrice, s.engine.addExtraBottle);
+      final r = s.paidRescue(
+        EconomyConfig.rescueWithCoinsPrice,
+        s.engine.addExtraBottle,
+      );
       expect(r, PurchaseResult.insufficientCoins);
-      expect(s.engine.state.bottleCount, kLevels.first.createState().bottleCount);
+      expect(
+        s.engine.state.bottleCount,
+        kLevels.first.createState().bottleCount,
+      );
       expect(p.coins, 50);
     });
 
-    test('the same rescue request twice is charged once (also after restart)', () async {
-      final p = open();
-      final s = failed(p);
-      var applied = 0;
-      bool apply() {
-        applied++;
-        return true;
-      }
+    test(
+      'the same rescue request twice is charged once (also after restart)',
+      () async {
+        final p = open();
+        final s = failed(p);
+        var applied = 0;
+        bool apply() {
+          applied++;
+          return true;
+        }
 
-      expect(s.paidRescue(200, apply), PurchaseResult.success);
-      expect(s.paidRescue(200, apply), PurchaseResult.alreadyProcessed);
-      expect(applied, 1);
-      expect(p.coins, EconomyConfig.startingCoins - 200);
-      await settle();
-      // Same failure after an app restart: still recognised.
-      final again = LevelSession(kLevels.first, open());
-      expect(again.rescueRequestId, s.rescueRequestId);
-      expect(again.paidRescue(200, apply), PurchaseResult.alreadyProcessed);
-      expect(applied, 1);
-    });
+        expect(s.paidRescue(200, apply), PurchaseResult.success);
+        expect(s.paidRescue(200, apply), PurchaseResult.alreadyProcessed);
+        expect(applied, 1);
+        expect(p.coins, EconomyConfig.startingCoins - 200);
+        await settle();
+        // Same failure after an app restart: still recognised.
+        final again = LevelSession(kLevels.first, open());
+        expect(again.rescueRequestId, s.rescueRequestId);
+        expect(again.paidRescue(200, apply), PurchaseResult.alreadyProcessed);
+        expect(applied, 1);
+      },
+    );
 
     test('an exception inside a transaction rolls everything back', () async {
       final p = open();
@@ -144,28 +179,74 @@ void main() {
     });
   });
 
+  test(
+    'menu abandonment cannot be overwritten by an earlier FAILED save',
+    () async {
+      final delayed = BlockingFirstStore();
+      final p = PlayerProgress.withStore(delayed, clock: () => now);
+      failed(p);
+      expect(p.isLevelFailed(1), isTrue);
+      expect(p.abandonRun(1), isTrue);
+      delayed.released.complete();
+      await p.flush();
+      final reopened = PlayerProgress.withStore(delayed, clock: () => now);
+      expect(reopened.runFor(1), isNull);
+      expect(reopened.canStartLevel(1), isTrue);
+      final fresh = LevelSession(kLevels.first, reopened);
+      final move = fresh.engine.state.validMoves().first;
+      fresh.engine.move(move.from, move.to);
+      fresh.save();
+      expect(
+        reopened.runFor(1)!.updatedAtMs,
+        greaterThan(now.millisecondsSinceEpoch),
+      );
+    },
+  );
+
   group('save migration', () {
     // Exact shapes written by earlier releases (all under player_progress_v1).
     final e0aeffc = {
-      'coins': 410, 'lives': 3, 'nextLifeAt': null, 'unlocked': 4,
-      'stars': {'1': 3, '2': 2, '3': 1}, 'shuffles': 5, 'extraBottles': 1,
-      'dailyClaim': '2026-11-08', 'dailyStreak': 2,
-      'sound': true, 'music': false, 'haptics': false,
+      'coins': 410,
+      'lives': 3,
+      'nextLifeAt': null,
+      'unlocked': 4,
+      'stars': {'1': 3, '2': 2, '3': 1},
+      'shuffles': 5,
+      'extraBottles': 1,
+      'dailyClaim': '2026-11-08',
+      'dailyStreak': 2,
+      'sound': true,
+      'music': false,
+      'haptics': false,
     };
     final c616e29c = {
-      ...e0aeffc, 'undos': 2, 'giftAt': now.millisecondsSinceEpoch, 'giftId': 'coins150',
-      'sfxVolume': 0.4, 'musicVolume': 0.25, 'reduceMotion': true,
+      ...e0aeffc,
+      'undos': 2,
+      'giftAt': now.millisecondsSinceEpoch,
+      'giftId': 'coins150',
+      'sfxVolume': 0.4,
+      'musicVolume': 0.25,
+      'reduceMotion': true,
     };
     Map<String, Object?> fafe9d6() {
       final s = LevelSession(kLevels.first, open());
       final m = s.engine.state.validMoves().first;
       s.engine.move(m.from, m.to);
       final run = {
-        'status': 'failed', 'reason': 'deadlock', 'layout': s.engine.state.toLayout(),
-        'history': [[m.from, m.to]], 'moves': 1, 'extra': 0, // no failId yet
+        'status': 'failed',
+        'reason': 'deadlock',
+        'layout': s.engine.state.toLayout(),
+        'history': [
+          [m.from, m.to],
+        ],
+        'moves': 1,
+        'extra': 0, // no failId yet
       };
       store.data.clear();
-      return {...c616e29c, 'runs': {'1': run}};
+      return {
+        ...c616e29c,
+        'runs': {'1': run},
+      };
     }
 
     test('first release save (e0aeffc) loads with defaults', () {
@@ -231,19 +312,26 @@ void main() {
   });
 
   group('progress and rewards persist', () {
-    test('level unlocks, stars and first-clear coins survive restarts', () async {
-      final p = open();
-      var expected = p.coins;
-      for (var level = 1; level <= 3; level++) {
-        expected += p.completeLevel(level, 3);
-      }
-      await settle();
-      final r = open();
-      expect(r.unlockedLevel, 4);
-      expect([r.starsFor(1), r.starsFor(2), r.starsFor(3)], [3, 3, 3]);
-      expect(r.coins, expected);
-      expect(r.completeLevel(2, 3), 0, reason: 'replay after restart pays nothing');
-    });
+    test(
+      'level unlocks, stars and first-clear coins survive restarts',
+      () async {
+        final p = open();
+        var expected = p.coins;
+        for (var level = 1; level <= 3; level++) {
+          expected += p.completeLevel(level, 3);
+        }
+        await settle();
+        final r = open();
+        expect(r.unlockedLevel, 4);
+        expect([r.starsFor(1), r.starsFor(2), r.starsFor(3)], [3, 3, 3]);
+        expect(r.coins, expected);
+        expect(
+          r.completeLevel(2, 3),
+          0,
+          reason: 'replay after restart pays nothing',
+        );
+      },
+    );
 
     test('gift and daily reward are saved once and survive restarts', () async {
       final p = open();

@@ -106,6 +106,9 @@ class PlayerProgress extends ChangeNotifier {
   late int _adRescuesToday;
   int? _lastAdCoinsAtMs;
   late Map<int, LevelRun> _runs;
+  late Map<int, int> _runDeletes;
+  Future<void> _writeQueue = Future<void>.value();
+  Future<void> _platformWrites = Future<void>.value();
 
   // Server economy (null wallet = local economy).
   ServerWallet? _wallet;
@@ -394,7 +397,9 @@ class PlayerProgress extends ChangeNotifier {
           _adLivesToday++;
           if (_lives >= maxLives) _nextLifeAtMs = null;
         case 'rescue':
-          _extraBottles++;
+          // Rescue is a session-scoped board change, not a transferable
+          // inventory item. The caller applies the bottle to the FAILED
+          // session only after this callback is accepted.
           _adRescuesToday++;
         default:
           return false;
@@ -513,8 +518,15 @@ class PlayerProgress extends ChangeNotifier {
   }
 
   /// Every save of a level's attempt gets the next revision number.
-  LevelRun _stamp(int level, LevelRun run) =>
-      run.stamped((_runs[level]?.rev ?? 0) + 1, _now().millisecondsSinceEpoch);
+  LevelRun _stamp(int level, LevelRun run) {
+    final now = _now().millisecondsSinceEpoch;
+    final deletedAt = _runDeletes[level];
+    // A new attempt created in the same millisecond as the menu action must
+    // still be newer than its tombstone, otherwise a stale remote run could
+    // suppress the fresh attempt.
+    final at = deletedAt == null ? now : max(now, deletedAt + 1);
+    return run.stamped((_runs[level]?.rev ?? 0) + 1, at);
+  }
 
   /// Manual restart during normal play: free. Not allowed while FAILED.
   bool discardRun(int level) {
@@ -528,9 +540,11 @@ class PlayerProgress extends ChangeNotifier {
   /// coins or other permanent progress. An unexpected app close does not call
   /// this method, so its in-progress attempt remains resumable.
   bool abandonRun(int level) {
-    if (_runs.remove(level) == null) return false;
+    final existed = _runs.remove(level) != null;
+    final now = _now().millisecondsSinceEpoch;
+    _runDeletes[level] = max(_runDeletes[level] ?? 0, now);
     _commit();
-    return true;
+    return existed;
   }
 
   /// Restarting a FAILED level: costs exactly one life and clears the
@@ -587,6 +601,7 @@ class PlayerProgress extends ChangeNotifier {
         ),
     },
     runs: Map.of(_runs),
+    runDeletes: Map.of(_runDeletes),
     updatedAtMs: _now().millisecondsSinceEpoch,
     deviceId: deviceId,
   );
@@ -633,6 +648,17 @@ class PlayerProgress extends ChangeNotifier {
             _runs[n] = run;
             changed = true;
           }
+        }
+      }
+      for (final e in merged.runDeletes.entries) {
+        if ((_runDeletes[e.key] ?? 0) < e.value) {
+          _runDeletes[e.key] = e.value;
+          changed = true;
+        }
+        final local = _runs[e.key];
+        if (local != null && (local.updatedAtMs ?? 0) <= e.value) {
+          _runs.remove(e.key);
+          changed = true;
         }
       }
       if (changed) _commit();
@@ -880,6 +906,8 @@ class PlayerProgress extends ChangeNotifier {
   }
 
   Future<void> resetAll() async {
+    await _writeQueue;
+    await _platformWrites;
     await _store.remove(SaveSchema.key);
     await _store.remove(SaveSchema.legacyKey);
     _load();
@@ -963,6 +991,20 @@ class PlayerProgress extends ChangeNotifier {
         _runs[level] = run;
       }
     }
+    _runDeletes = {};
+    final runDeletes = m['runDeletes'];
+    if (runDeletes is Map) {
+      for (final e in runDeletes.entries) {
+        final level = int.tryParse('${e.key}');
+        if (level != null &&
+            level >= 1 &&
+            level <= kLevels.length &&
+            e.value is num) {
+          final at = (e.value as num).toInt();
+          if (at > 0) _runDeletes[level] = at;
+        }
+      }
+    }
     _processed = [
       for (final id in (pick<List>('processed') ?? const [])) '$id',
     ];
@@ -998,17 +1040,35 @@ class PlayerProgress extends ChangeNotifier {
   void _save() {
     final json = jsonEncode(_toJson());
     _unsaved = true;
-    _store.write(SaveSchema.key, json).then((ok) {
-      // A newer write may have started meanwhile; only clear if this one won.
-      if (ok && _lastWritten == json) _unsaved = false;
-    }, onError: (Object _) {});
     _lastWritten = json;
+    // The platform SharedPreferences implementation updates its in-memory
+    // cache synchronously. Preserve that behavior for fast app reloads; the
+    // ordered queue below is used by stores whose writes may complete out of
+    // order (and is covered by the persistence regression test).
+    if (_store is SharedPreferencesStore) {
+      final write = _store.write(SaveSchema.key, json).then((ok) {
+        if (ok && _lastWritten == json) _unsaved = false;
+      }, onError: (Object _) {});
+      _platformWrites = Future.wait([_platformWrites, write]).then((_) {});
+      return;
+    }
+    final operation = _writeQueue.then((_) async {
+      try {
+        final ok = await _store.write(SaveSchema.key, json);
+        if (ok && _lastWritten == json) _unsaved = false;
+      } catch (_) {
+        // The next mutation/flush retries the complete current document.
+      }
+    });
+    _writeQueue = operation;
   }
 
   String? _lastWritten;
 
   /// Retries persisting the current state (e.g. after a failed write).
   Future<bool> flush() async {
+    await _writeQueue;
+    await _platformWrites;
     final json = jsonEncode(_toJson());
     _lastWritten = json;
     try {
@@ -1043,6 +1103,8 @@ class PlayerProgress extends ChangeNotifier {
     'adRescuesToday': _adRescuesToday,
     'lastAdCoinsAt': _lastAdCoinsAtMs,
     'runs': {for (final e in _runs.entries) '${e.key}': e.value.toJson()},
+    if (_runDeletes.isNotEmpty)
+      'runDeletes': {for (final e in _runDeletes.entries) '${e.key}': e.value},
     'sound': soundOn,
     'music': musicOn,
     'sfxVolume': sfxVolume,

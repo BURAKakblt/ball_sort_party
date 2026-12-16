@@ -3,6 +3,7 @@ import '../engine/failure_monitor.dart';
 import '../engine/game_engine.dart';
 import '../levels/level.dart';
 import 'level_run.dart';
+import '../../debug/session_trace.dart';
 
 /// Result of asking to restart the level.
 enum RestartResult {
@@ -27,8 +28,11 @@ enum RestartResult {
 /// - A successful rescue (undo, coins, ad) or a win clears FAILED.
 class LevelSession {
   LevelSession(this.level, this.progress) {
+    sessionId =
+        '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}-${level.number}';
     final run = progress.runFor(level.number);
     if (run != null && run.isValidFor(level)) {
+      _hasBeenPersisted = true;
       engine = run.toEngine(level);
       _status = run.status;
       _failReason = run.failReason;
@@ -42,17 +46,28 @@ class LevelSession {
     } else {
       engine = GameEngine(level.createState());
     }
+    sessionTrace('session_open', {
+      'level': level.number,
+      'session': sessionId,
+      'restored': run != null,
+      'status': _status.name,
+      'runRev': run?.rev,
+      'lives': progress.lives,
+    });
   }
 
   final Level level;
   final PlayerProgress progress;
   late final GameEngine engine;
+  late final String sessionId;
 
   LevelStatus _status = LevelStatus.playing;
   BoardStatus? _failReason;
   String? _failId;
   bool _failureLifeCharged = false;
   int _coinsAwarded = 0;
+  bool _hasBeenPersisted = false;
+  bool _abandoned = false;
 
   /// Idempotency key for paid rescues of the current failure.
   String? get rescueRequestId =>
@@ -68,12 +83,23 @@ class LevelSession {
 
   /// Persists the current board (after moves, undo, power-ups).
   void save() {
+    if (_abandoned) return;
+    if (_hasBeenPersisted && progress.runFor(level.number) == null) {
+      // The route was abandoned through PlayerProgress while an analyzer or
+      // board callback was still in flight.
+      _abandoned = true;
+      sessionTrace('save_ignored_after_abandon', {
+        'level': level.number,
+        'session': sessionId,
+      });
+      return;
+    }
     if (isCompleted) return;
     if (engine.moveCount == 0 && engine.extraBottlesAdded == 0 && !isFailed) {
       progress.discardRun(level.number); // nothing worth resuming
       return;
     }
-    progress.saveRun(
+    _hasBeenPersisted = progress.saveRun(
       level.number,
       LevelRun.fromEngine(
         engine,
@@ -90,12 +116,31 @@ class LevelSession {
   /// PLAYING → FAILED (deadlock or proven unsolvable).
   void fail(BoardStatus reason) {
     if (_status != LevelStatus.playing) return;
+    // Analyzer work can finish after the route was explicitly abandoned.
+    // Never charge a life or recreate that abandoned run.
+    if (_abandoned ||
+        (_hasBeenPersisted && progress.runFor(level.number) == null)) {
+      sessionTrace('late_fail_ignored', {
+        'level': level.number,
+        'session': sessionId,
+      });
+      return;
+    }
+    final before = progress.lives;
     _status = LevelStatus.failed;
     _failReason = reason;
     _failId = '${DateTime.now().microsecondsSinceEpoch}-${engine.moveCount}';
     progress.transaction(() {
       _failureLifeCharged = progress.loseLife();
       save();
+    });
+    sessionTrace('failed', {
+      'level': level.number,
+      'session': sessionId,
+      'lifeBefore': before,
+      'lifeAfter': progress.lives,
+      'lifeCharged': _failureLifeCharged,
+      'failId': _failId,
     });
   }
 
@@ -163,10 +208,20 @@ class LevelSession {
           return RestartResult.noLives;
         }
         _reset();
+        sessionTrace('retry', {
+          'level': level.number,
+          'session': sessionId,
+          'lives': progress.lives,
+        });
         return RestartResult.restartedPaidLife;
       }
       if (!progress.payRetry(level.number)) return RestartResult.noLives;
       _reset();
+      sessionTrace('retry', {
+        'level': level.number,
+        'session': sessionId,
+        'lives': progress.lives,
+      });
       return RestartResult.restartedPaidLife;
     }
     progress.discardRun(level.number);
@@ -180,6 +235,7 @@ class LevelSession {
     _failReason = null;
     _failId = null;
     _failureLifeCharged = false;
+    _hasBeenPersisted = false;
   }
 
   /// PLAYING → COMPLETED. Rewards are granted once per attempt.
@@ -197,11 +253,19 @@ class LevelSession {
       stars,
       proof: engine.proof,
     );
+    _hasBeenPersisted = false;
     return _coinsAwarded;
   }
 
   /// Replay after a win starts a new free attempt.
   void replay() {
     _reset();
+  }
+
+  /// Explicit menu exit. Background termination intentionally does not call
+  /// this, so an unfinished attempt remains resumable.
+  bool abandon() {
+    _abandoned = true;
+    return progress.abandonRun(level.number);
   }
 }

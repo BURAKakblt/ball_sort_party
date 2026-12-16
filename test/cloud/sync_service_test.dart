@@ -12,6 +12,7 @@ import 'package:ball_sort_party/firebase_options.dart';
 import 'package:ball_sort_party/game/engine/failure_monitor.dart';
 import 'package:ball_sort_party/game/levels/level_data.dart';
 import 'package:ball_sort_party/game/session/level_session.dart';
+import 'package:ball_sort_party/game/session/level_run.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,10 +40,15 @@ class FakeCloud implements CloudRepository {
   ) async {
     final f = failWith;
     if (f != null) throw f;
-    if (deleted.contains(uid)) throw const PermanentCloudError('cloud_firestore/permission-denied');
+    if (deleted.contains(uid)) {
+      throw const PermanentCloudError('cloud_firestore/permission-denied');
+    }
     final remote = docs[uid] == null
         ? CloudProgress.empty
-        : CloudProgress.fromJson(jsonDecode(docs[uid]!), levelCount: kLevels.length);
+        : CloudProgress.fromJson(
+            jsonDecode(docs[uid]!),
+            levelCount: kLevels.length,
+          );
     final merged = merge(local, remote);
     docs[uid] = jsonEncode(merged.toJson());
     writes++;
@@ -66,7 +72,8 @@ class FakeAuth implements AuthService {
   }
 
   @override
-  Future<LinkOutcome> link(AccountProvider provider) async => LinkOutcome.notAvailable;
+  Future<LinkOutcome> link(AccountProvider provider) async =>
+      LinkOutcome.notAvailable;
 
   /// Set to a new uid to simulate a deleted account being replaced.
   String? replacement;
@@ -85,7 +92,12 @@ class Device {
   Device(this.clock) {
     store = MemoryStore();
     progress = PlayerProgress.withStore(store, clock: clock);
-    sync = SyncService(progress: progress, outbox: SyncOutbox(store), clock: clock, autoSync: false);
+    sync = SyncService(
+      progress: progress,
+      outbox: SyncOutbox(store),
+      clock: clock,
+      autoSync: false,
+    );
   }
 
   final DateTime Function() clock;
@@ -107,50 +119,67 @@ void main() {
   });
 
   group('without a Firebase project', () {
-    test('placeholder options → "not configured", game data untouched', () async {
-      final d = Device(clock);
-      d.clear(1, 3);
-      final coins = d.progress.coins;
-      await startCloud(
-        d.sync,
-        const CloudConfig(mode: CloudMode.auto, emulatorHost: 'localhost', releaseBuild: false),
-        readOptions: () => throw UnsupportedError('not configured'),
-      );
-      expect(d.sync.status, SyncStatus.notConfigured);
-      expect(d.sync.detail, contains('bağlı değil'));
-      expect(await d.sync.syncNow(force: true), SyncResult.notConfigured);
-      expect(d.progress.coins, coins);
-      expect(d.progress.starsFor(1), 3);
-    });
+    test(
+      'placeholder options → "not configured", game data untouched',
+      () async {
+        final d = Device(clock);
+        d.clear(1, 3);
+        final coins = d.progress.coins;
+        await startCloud(
+          d.sync,
+          const CloudConfig(
+            mode: CloudMode.auto,
+            emulatorHost: 'localhost',
+            releaseBuild: false,
+          ),
+          readOptions: () => throw UnsupportedError('not configured'),
+        );
+        expect(d.sync.status, SyncStatus.notConfigured);
+        expect(d.sync.detail, contains('bağlı değil'));
+        expect(await d.sync.syncNow(force: true), SyncResult.notConfigured);
+        expect(d.progress.coins, coins);
+        expect(d.progress.starsFor(1), 3);
+      },
+    );
 
     test('CLOUD=off keeps everything offline', () async {
       final d = Device(clock);
-      await startCloud(d.sync, const CloudConfig(mode: CloudMode.off, emulatorHost: 'x', releaseBuild: false));
+      await startCloud(
+        d.sync,
+        const CloudConfig(
+          mode: CloudMode.off,
+          emulatorHost: 'x',
+          releaseBuild: false,
+        ),
+      );
       expect(d.sync.status, SyncStatus.notConfigured);
       expect(d.sync.isConfigured, isFalse);
     });
 
-    test('a PROD request never falls back to the checked-in DEV options', () async {
-      final d = Device(clock);
-      var optionsRead = false;
-      await startCloud(
-        d.sync,
-        const CloudConfig(
-          mode: CloudMode.auto,
-          emulatorHost: 'localhost',
-          releaseBuild: false,
-          firebaseEnvironment: FirebaseEnvironment.prod,
-        ),
-        readOptions: () {
-          optionsRead = true;
-          throw StateError('DEV options must not be read for PROD');
-        },
-      );
-      expect(optionsRead, isFalse);
-      expect(d.sync.status, SyncStatus.notConfigured);
-      expect(d.sync.detail, contains('PROD'));
-      expect(await d.sync.syncNow(force: true), SyncResult.notConfigured);
-    });
+    test(
+      'a PROD request never falls back to the checked-in DEV options',
+      () async {
+        final d = Device(clock);
+        var optionsRead = false;
+        await startCloud(
+          d.sync,
+          const CloudConfig(
+            mode: CloudMode.auto,
+            emulatorHost: 'localhost',
+            releaseBuild: false,
+            firebaseEnvironment: FirebaseEnvironment.prod,
+          ),
+          readOptions: () {
+            optionsRead = true;
+            throw StateError('DEV options must not be read for PROD');
+          },
+        );
+        expect(optionsRead, isFalse);
+        expect(d.sync.status, SyncStatus.notConfigured);
+        expect(d.sync.detail, contains('PROD'));
+        expect(await d.sync.syncNow(force: true), SyncResult.notConfigured);
+      },
+    );
 
     test('local changes are still recorded as unsynced (nothing pretends to be saved online)', () {
       final d = Device(clock);
@@ -161,36 +190,60 @@ void main() {
   });
 
   group('offline-first sync', () {
-    test('first sync uploads local progress without any economy values', () async {
-      final d = Device(clock);
-      d.clear(1, 3);
-      d.clear(2, 2);
-      expect(await d.sync.attach(auth: FakeAuth('u1'), repo: cloud), SyncResult.synced);
-      expect(d.sync.status, SyncStatus.idle);
-      expect(d.sync.hasPendingChanges, isFalse);
-      final doc = cloud.doc('u1')!;
-      expect(doc['unlockedLevel'], 3);
-      expect((doc['levels'] as Map).keys, containsAll(['1', '2']));
-      for (final forbidden in ['coins', 'lives', 'shuffles', 'extraBottles', 'undos', 'processed', 'giftAt']) {
-        expect(doc.containsKey(forbidden), isFalse, reason: '$forbidden is server-authoritative');
-      }
-    });
+    test(
+      'first sync uploads local progress without any economy values',
+      () async {
+        final d = Device(clock);
+        d.clear(1, 3);
+        d.clear(2, 2);
+        expect(
+          await d.sync.attach(auth: FakeAuth('u1'), repo: cloud),
+          SyncResult.synced,
+        );
+        expect(d.sync.status, SyncStatus.idle);
+        expect(d.sync.hasPendingChanges, isFalse);
+        final doc = cloud.doc('u1')!;
+        expect(doc['unlockedLevel'], 3);
+        expect((doc['levels'] as Map).keys, containsAll(['1', '2']));
+        for (final forbidden in [
+          'coins',
+          'lives',
+          'shuffles',
+          'extraBottles',
+          'undos',
+          'processed',
+          'giftAt',
+        ]) {
+          expect(
+            doc.containsKey(forbidden),
+            isFalse,
+            reason: '$forbidden is server-authoritative',
+          );
+        }
+      },
+    );
 
-    test('offline: progress stays local, is retried with backoff, then uploaded', () async {
-      final d = Device(clock);
-      cloud.failWith = const TransientCloudError('firestore/unavailable');
-      d.clear(1, 3);
-      expect(await d.sync.attach(auth: FakeAuth('u1'), repo: cloud), SyncResult.offline);
-      expect(d.sync.status, SyncStatus.offline);
-      expect(d.sync.hasPendingChanges, isTrue);
-      expect(d.progress.starsFor(1), 3, reason: 'nothing lost locally');
-      expect(await d.sync.syncNow(), SyncResult.deferred, reason: 'backoff');
-      now = now.add(SyncOutbox.backoff(1));
-      cloud.failWith = null;
-      expect(await d.sync.syncNow(), SyncResult.synced);
-      expect(cloud.doc('u1')!['unlockedLevel'], 2);
-      expect(d.sync.hasPendingChanges, isFalse);
-    });
+    test(
+      'offline: progress stays local, is retried with backoff, then uploaded',
+      () async {
+        final d = Device(clock);
+        cloud.failWith = const TransientCloudError('firestore/unavailable');
+        d.clear(1, 3);
+        expect(
+          await d.sync.attach(auth: FakeAuth('u1'), repo: cloud),
+          SyncResult.offline,
+        );
+        expect(d.sync.status, SyncStatus.offline);
+        expect(d.sync.hasPendingChanges, isTrue);
+        expect(d.progress.starsFor(1), 3, reason: 'nothing lost locally');
+        expect(await d.sync.syncNow(), SyncResult.deferred, reason: 'backoff');
+        now = now.add(SyncOutbox.backoff(1));
+        cloud.failWith = null;
+        expect(await d.sync.syncNow(), SyncResult.synced);
+        expect(cloud.doc('u1')!['unlockedLevel'], 2);
+        expect(d.sync.hasPendingChanges, isFalse);
+      },
+    );
 
     test('sign-in failing offline is treated the same way', () async {
       final d = Device(clock);
@@ -203,7 +256,10 @@ void main() {
       final d = Device(clock);
       d.clear(1, 1);
       cloud.failWith = const PermanentCloudError('firestore/permission-denied');
-      expect(await d.sync.attach(auth: FakeAuth('u1'), repo: cloud), SyncResult.failed);
+      expect(
+        await d.sync.attach(auth: FakeAuth('u1'), repo: cloud),
+        SyncResult.failed,
+      );
       expect(d.sync.status, SyncStatus.error);
       expect(d.progress.starsFor(1), 1);
       expect(d.sync.hasPendingChanges, isTrue);
@@ -227,22 +283,25 @@ void main() {
   });
 
   group('two devices, same account', () {
-    test('progress is combined and never goes backwards on either device', () async {
-      final a = Device(clock), b = Device(clock);
-      for (var n = 1; n <= 5; n++) {
-        a.clear(n, 1);
-      }
-      b.clear(1, 1);
-      b.clear(2, 3); // better result on B
-      await a.sync.attach(auth: FakeAuth('u'), repo: cloud);
-      await b.sync.attach(auth: FakeAuth('u'), repo: cloud);
-      await a.sync.syncNow(force: true);
-      for (final d in [a, b]) {
-        expect(d.progress.unlockedLevel, 6);
-        expect(d.progress.starsFor(2), 3);
-        expect(d.progress.starsFor(5), 1);
-      }
-    });
+    test(
+      'progress is combined and never goes backwards on either device',
+      () async {
+        final a = Device(clock), b = Device(clock);
+        for (var n = 1; n <= 5; n++) {
+          a.clear(n, 1);
+        }
+        b.clear(1, 1);
+        b.clear(2, 3); // better result on B
+        await a.sync.attach(auth: FakeAuth('u'), repo: cloud);
+        await b.sync.attach(auth: FakeAuth('u'), repo: cloud);
+        await a.sync.syncNow(force: true);
+        for (final d in [a, b]) {
+          expect(d.progress.unlockedLevel, 6);
+          expect(d.progress.starsFor(2), 3);
+          expect(d.progress.starsFor(5), 1);
+        }
+      },
+    );
 
     test('a stale device can never lower cloud or local progress', () async {
       final a = Device(clock), b = Device(clock);
@@ -257,17 +316,32 @@ void main() {
       expect(a.progress.unlockedLevel, 9);
     });
 
-    test('coins are NOT shared or re-paid: levels cleared elsewhere pay nothing', () async {
-      final a = Device(clock), b = Device(clock);
-      a.clear(1, 3);
-      await a.sync.attach(auth: FakeAuth('u'), repo: cloud);
-      final bCoins = b.progress.coins;
-      await b.sync.attach(auth: FakeAuth('u'), repo: cloud);
-      expect(b.progress.isCleared(1), isTrue);
-      expect(b.progress.coins, bCoins, reason: 'cloud sync never grants coins');
-      expect(b.progress.completeLevel(1, 3), 0, reason: 'first-clear reward already claimed');
-      expect(a.progress.coins, EconomyConfig.startingCoins + EconomyConfig.levelReward(1, kLevels.length));
-    });
+    test(
+      'coins are NOT shared or re-paid: levels cleared elsewhere pay nothing',
+      () async {
+        final a = Device(clock), b = Device(clock);
+        a.clear(1, 3);
+        await a.sync.attach(auth: FakeAuth('u'), repo: cloud);
+        final bCoins = b.progress.coins;
+        await b.sync.attach(auth: FakeAuth('u'), repo: cloud);
+        expect(b.progress.isCleared(1), isTrue);
+        expect(
+          b.progress.coins,
+          bCoins,
+          reason: 'cloud sync never grants coins',
+        );
+        expect(
+          b.progress.completeLevel(1, 3),
+          0,
+          reason: 'first-clear reward already claimed',
+        );
+        expect(
+          a.progress.coins,
+          EconomyConfig.startingCoins +
+              EconomyConfig.levelReward(1, kLevels.length),
+        );
+      },
+    );
 
     test('a FAILED attempt on one device is not erased by an older attempt on another', () async {
       final a = Device(clock), b = Device(clock);
@@ -284,9 +358,48 @@ void main() {
       sa.fail(BoardStatus.deadlock);
       await a.sync.attach(auth: FakeAuth('u'), repo: cloud);
       await b.sync.attach(auth: FakeAuth('u'), repo: cloud);
-      expect(b.progress.isLevelFailed(1), isTrue, reason: 'no free restart by switching device');
+      expect(
+        b.progress.isLevelFailed(1),
+        isTrue,
+        reason: 'no free restart by switching device',
+      );
       expect(LevelSession(kLevels.first, b.progress).isFailed, isTrue);
     });
+
+    test(
+      'menu abandonment tombstone prevents a stale FAILED run from returning',
+      () async {
+        final local = Device(clock);
+        final s = LevelSession(kLevels.first, local.progress);
+        final m = s.engine.state.validMoves().first;
+        s.engine.move(m.from, m.to);
+        s.save();
+        s.fail(BoardStatus.deadlock);
+        expect(local.progress.abandonRun(1), isTrue);
+
+        cloud.docs['u'] = jsonEncode(
+          CloudProgress(
+            unlockedLevel: 1,
+            levels: const {},
+            runs: {
+              1: LevelRun(
+                status: LevelStatus.failed,
+                failReason: BoardStatus.deadlock,
+                layout: ['BF', ''],
+                history: const [],
+                moveCount: 8,
+                extraBottlesAdded: 0,
+                rev: 8,
+                updatedAtMs: now.millisecondsSinceEpoch - 1,
+              ),
+            },
+          ).toJson(),
+        );
+        await local.sync.attach(auth: FakeAuth('u'), repo: cloud);
+        expect(local.progress.runFor(1), isNull);
+        expect((cloud.doc('u')!['runs'] as Map), isEmpty);
+      },
+    );
 
     test('an attempt finished on another device is removed', () async {
       final a = Device(clock), b = Device(clock);
@@ -303,73 +416,122 @@ void main() {
       expect(a.progress.starsFor(1), 3);
     });
 
-    test('applying cloud data does not mark the device dirty again (no sync loop)', () async {
-      final a = Device(clock), b = Device(clock);
-      a.clear(1, 3);
-      await a.sync.attach(auth: FakeAuth('u'), repo: cloud);
-      await b.sync.attach(auth: FakeAuth('u'), repo: cloud);
-      expect(b.sync.hasPendingChanges, isFalse);
-    });
+    test(
+      'applying cloud data does not mark the device dirty again (no sync loop)',
+      () async {
+        final a = Device(clock), b = Device(clock);
+        a.clear(1, 3);
+        await a.sync.attach(auth: FakeAuth('u'), repo: cloud);
+        await b.sync.attach(auth: FakeAuth('u'), repo: cloud);
+        expect(b.sync.hasPendingChanges, isFalse);
+      },
+    );
 
-    test('malformed cloud documents are ignored, local progress kept', () async {
-      final d = Device(clock);
-      d.clear(1, 2);
-      cloud.docs['u'] = jsonEncode({'unlockedLevel': -4, 'levels': 'oops', 'runs': {'1': 5}, 'coins': 999999});
-      expect(await d.sync.attach(auth: FakeAuth('u'), repo: cloud), SyncResult.synced);
-      expect(d.progress.starsFor(1), 2);
-      expect(d.progress.unlockedLevel, 2);
-      expect(d.progress.coins, lessThan(999999), reason: 'cloud economy fields are never read');
-    });
+    test(
+      'malformed cloud documents are ignored, local progress kept',
+      () async {
+        final d = Device(clock);
+        d.clear(1, 2);
+        cloud.docs['u'] = jsonEncode({
+          'unlockedLevel': -4,
+          'levels': 'oops',
+          'runs': {'1': 5},
+          'coins': 999999,
+        });
+        expect(
+          await d.sync.attach(auth: FakeAuth('u'), repo: cloud),
+          SyncResult.synced,
+        );
+        expect(d.progress.starsFor(1), 2);
+        expect(d.progress.unlockedLevel, 2);
+        expect(
+          d.progress.coins,
+          lessThan(999999),
+          reason: 'cloud economy fields are never read',
+        );
+      },
+    );
   });
 
   group('deleted guest account', () {
-    test('is replaced once; local progress kept and uploaded to the new account', () async {
-      final d = Device(clock);
-      d.clear(1, 3);
-      final auth = FakeAuth('old');
-      await d.sync.attach(auth: auth, repo: cloud);
-      expect(cloud.doc('old'), isNotNull);
+    test(
+      'is replaced once; local progress kept and uploaded to the new account',
+      () async {
+        final d = Device(clock);
+        d.clear(1, 3);
+        final auth = FakeAuth('old');
+        await d.sync.attach(auth: auth, repo: cloud);
+        expect(cloud.doc('old'), isNotNull);
 
-      cloud.deleted.add('old');
-      auth.replacement = 'new';
-      d.clear(2, 2);
-      expect(await d.sync.syncNow(force: true), SyncResult.synced);
-      expect(d.sync.user?.uid, 'new');
-      expect(d.sync.accountNotice, contains('artık geçerli değil'));
-      expect(d.progress.starsFor(1), 3);
-      expect(d.progress.starsFor(2), 2);
-      expect((cloud.doc('new')!['levels'] as Map).keys, containsAll(['1', '2']));
-    });
+        cloud.deleted.add('old');
+        auth.replacement = 'new';
+        d.clear(2, 2);
+        expect(await d.sync.syncNow(force: true), SyncResult.synced);
+        expect(d.sync.user?.uid, 'new');
+        expect(d.sync.accountNotice, contains('artık geçerli değil'));
+        expect(d.progress.starsFor(1), 3);
+        expect(d.progress.starsFor(2), 2);
+        expect(
+          (cloud.doc('new')!['levels'] as Map).keys,
+          containsAll(['1', '2']),
+        );
+      },
+    );
 
-    test('a failure that is not about the account does not replace it', () async {
-      final d = Device(clock);
-      final auth = FakeAuth('same');
-      await d.sync.attach(auth: auth, repo: cloud);
-      cloud.failWith = const PermanentCloudError('cloud_firestore/invalid-argument');
-      expect(await d.sync.syncNow(force: true), SyncResult.failed);
-      expect(d.sync.user?.uid, 'same');
-      expect(d.sync.accountNotice, isNull);
-    });
+    test(
+      'a failure that is not about the account does not replace it',
+      () async {
+        final d = Device(clock);
+        final auth = FakeAuth('same');
+        await d.sync.attach(auth: auth, repo: cloud);
+        cloud.failWith = const PermanentCloudError(
+          'cloud_firestore/invalid-argument',
+        );
+        expect(await d.sync.syncNow(force: true), SyncResult.failed);
+        expect(d.sync.user?.uid, 'same');
+        expect(d.sync.accountNotice, isNull);
+      },
+    );
   });
 
   group('App Check modes', () {
     test('debug builds and the emulator use debug providers', () {
-      const debug = CloudConfig(mode: CloudMode.auto, emulatorHost: 'h', releaseBuild: false);
+      const debug = CloudConfig(
+        mode: CloudMode.auto,
+        emulatorHost: 'h',
+        releaseBuild: false,
+      );
       expect(debug.appCheck.isDebug, isTrue);
       expect(debug.appCheck.android, isA<AndroidDebugProvider>());
-      const emulatorRelease = CloudConfig(mode: CloudMode.emulator, emulatorHost: 'h', releaseBuild: true);
+      const emulatorRelease = CloudConfig(
+        mode: CloudMode.emulator,
+        emulatorHost: 'h',
+        releaseBuild: true,
+      );
       expect(emulatorRelease.appCheck.isDebug, isTrue);
     });
 
     test('release builds use Play Integrity and App Attest', () {
-      const prod = CloudConfig(mode: CloudMode.auto, emulatorHost: 'h', releaseBuild: true);
+      const prod = CloudConfig(
+        mode: CloudMode.auto,
+        emulatorHost: 'h',
+        releaseBuild: true,
+      );
       expect(prod.appCheck.isDebug, isFalse);
       expect(prod.appCheck.android, isA<AndroidPlayIntegrityProvider>());
-      expect(prod.appCheck.apple, isA<AppleAppAttestWithDeviceCheckFallbackProvider>());
+      expect(
+        prod.appCheck.apple,
+        isA<AppleAppAttestWithDeviceCheckFallbackProvider>(),
+      );
     });
 
     test('a debug token from --dart-define reaches both debug providers', () {
-      const cfg = CloudConfig(mode: CloudMode.auto, emulatorHost: 'h', releaseBuild: false, appCheckDebugToken: 't');
+      const cfg = CloudConfig(
+        mode: CloudMode.auto,
+        emulatorHost: 'h',
+        releaseBuild: false,
+        appCheckDebugToken: 't',
+      );
       expect((cfg.appCheck.android as AndroidDebugProvider).debugToken, 't');
       expect((cfg.appCheck.apple as AppleDebugProvider).debugToken, 't');
     });
@@ -379,7 +541,10 @@ void main() {
     test('the real build is wired to the dev project only', () {
       expect(DefaultFirebaseOptions.android.projectId, 'ball-sort-party-dev');
       expect(DefaultFirebaseOptions.ios.projectId, 'ball-sort-party-dev');
-      expect(DefaultFirebaseOptions.ios.iosBundleId, 'com.ballsortparty.ballSortParty');
+      expect(
+        DefaultFirebaseOptions.ios.iosBundleId,
+        'com.ballsortparty.ballSortParty',
+      );
     });
 
     test('emulator options stay on the demo project and pass native iOS validation', () {

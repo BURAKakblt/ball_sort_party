@@ -29,7 +29,13 @@ CloudProgress p({
   int unlocked = 1,
   Map<int, CloudLevelRecord> levels = const {},
   Map<int, LevelRun> runs = const {},
-}) => CloudProgress(unlockedLevel: unlocked, levels: levels, runs: runs);
+  Map<int, int> runDeletes = const {},
+}) => CloudProgress(
+  unlockedLevel: unlocked,
+  levels: levels,
+  runs: runs,
+  runDeletes: runDeletes,
+);
 
 /// Order-independent canonical form (map iteration order doesn't matter).
 String key(CloudProgress x) {
@@ -89,6 +95,23 @@ void main() {
     );
     final tie = ProgressMerge.mergeRun(run(rev: 4), run(rev: 4, failed: true))!;
     expect(tie.isFailed, isTrue, reason: 'a failure is never silently undone');
+  });
+
+  test('explicit abandonment suppresses a stale remote FAILED run', () {
+    final merged = merge.merge(
+      p(runDeletes: {1: 5000}),
+      p(runs: {1: run(rev: 8, failed: true, at: 4000)}),
+    );
+    expect(merged.runs, isEmpty);
+    expect(merged.runDeletes[1], 5000);
+  });
+
+  test('a new attempt created after abandonment survives the tombstone', () {
+    final merged = merge.merge(
+      p(runDeletes: {1: 5000}, runs: {1: run(rev: 1, at: 6000)}),
+      p(runs: {1: run(rev: 8, failed: true, at: 4000)}),
+    );
+    expect(merged.runs[1]!.updatedAtMs, 6000);
   });
 
   test(
@@ -165,6 +188,7 @@ void main() {
       unlocked: 4,
       levels: {2: const CloudLevelRecord(stars: 3, sig: cur, completedAtMs: 9)},
       runs: {3: run(rev: 2)},
+      runDeletes: {1: 12},
     );
     final back = CloudProgress.fromJson(x.toJson(), levelCount: 5);
     expect(key(back), key(x));

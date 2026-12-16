@@ -15,6 +15,7 @@ import '../../data/economy_config.dart';
 import '../../data/player_progress.dart';
 import '../../economy/economy_service.dart';
 import '../../game/engine/failure_monitor.dart';
+import '../../debug/session_trace.dart';
 import '../../game/engine/game_engine.dart';
 import '../../game/flame/ball_sort_game.dart';
 import '../../game/levels/level.dart';
@@ -73,6 +74,7 @@ class _GameScreenState extends State<GameScreen> {
   late final AudioService _audio;
 
   bool _won = false;
+  bool _routeAbandoned = false;
   bool _retrying = false;
   bool _rescueBusy = false;
   BoardStatus? _rescue;
@@ -387,8 +389,7 @@ class _GameScreenState extends State<GameScreen> {
     if (await ads.show(AdPlacement.rescue) != AdResult.completed || !mounted) {
       return;
     }
-    if (_progress.extraBottles > 0 && _game.addExtraBottle()) {
-      _progress.useExtraBottle(); // queued/idempotent server inventory use
+    if (_engine.canAddBottle && _game.addExtraBottle()) {
       await _afterRescueAction();
     }
   }
@@ -422,6 +423,10 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _replay() {
+    if (!_progress.hasLives) {
+      _openOutOfLives();
+      return;
+    }
     _session.replay();
     _rebuildBoard();
   }
@@ -454,8 +459,26 @@ class _GameScreenState extends State<GameScreen> {
     // Choosing the menu is an explicit end of this temporary attempt. A
     // process kill/background termination never reaches here, so that case
     // still resumes from the persisted LevelRun on the next launch.
-    _progress.abandonRun(widget.level.number);
+    final hadRun = _progress.runFor(widget.level.number) != null;
+    final removed = _abandonRoute();
+    sessionTrace('abandon', {
+      'level': widget.level.number,
+      'session': _session.sessionId,
+      'hadRun': hadRun,
+      'removed': removed,
+      'lives': _progress.lives,
+    });
     Navigator.of(context).pop();
+  }
+
+  bool _abandonRoute() {
+    if (_routeAbandoned) return false;
+    _routeAbandoned = true;
+    return _session.abandon();
+  }
+
+  void _onRoutePopped(bool didPop) {
+    if (didPop) _abandonRoute();
   }
 
   Future<void> _openSettings() async {
@@ -516,76 +539,80 @@ class _GameScreenState extends State<GameScreen> {
   Widget build(BuildContext context) {
     final p = AppScope.of(context);
     final rescue = _rescue;
-    return Scaffold(
-      body: GradientBackground(
-        child: Stack(
-          children: [
-            SafeArea(
-              child: Column(
-                children: [
-                  _Hud(
-                    level: widget.level.number,
-                    moves: _engine.moveCount,
-                    par: widget.level.par,
-                    onPause: _pause,
-                    onSettings: _openSettings,
-                  ),
-                  if (widget.level.number == 1 && !_won)
-                    _TutorialHint(
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) => _onRoutePopped(didPop),
+      child: Scaffold(
+        body: GradientBackground(
+          child: Stack(
+            children: [
+              SafeArea(
+                child: Column(
+                  children: [
+                    _Hud(
+                      level: widget.level.number,
                       moves: _engine.moveCount,
-                      selected: _engine.selected != null,
+                      par: widget.level.par,
+                      onPause: _pause,
+                      onSettings: _openSettings,
                     ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: GameWidget(game: _game),
+                    if (widget.level.number == 1 && !_won)
+                      _TutorialHint(
+                        moves: _engine.moveCount,
+                        selected: _engine.selected != null,
+                      ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: GameWidget(game: _game),
+                      ),
                     ),
-                  ),
-                  _PowerUpBar(
-                    canUndo: _engine.canUndo && !_won,
-                    undos: p.undos,
-                    shuffles: p.shuffles,
-                    extraBottles: p.extraBottles,
+                    _PowerUpBar(
+                      canUndo: _engine.canUndo && !_won && p.hasLives,
+                      undos: p.undos,
+                      shuffles: p.shuffles,
+                      extraBottles: p.extraBottles,
+                      canAddBottle: _engine.canAddBottle,
+                      enabled: !_won,
+                      onUndo: _undo,
+                      onShuffle: _shuffle,
+                      onExtraBottle: _extraBottle,
+                      onRestart: _confirmRestart,
+                    ),
+                  ],
+                ),
+              ),
+              if (rescue != null && !_won)
+                Positioned.fill(
+                  child: RescueOverlay(
+                    key: ValueKey(_rescueEpoch),
+                    status: rescue,
+                    canUndo: _engine.canUndo && p.undos > 0 && p.hasLives,
                     canAddBottle: _engine.canAddBottle,
-                    enabled: !_won,
-                    onUndo: _undo,
-                    onShuffle: _shuffle,
-                    onExtraBottle: _extraBottle,
-                    onRestart: _confirmRestart,
+                    adReady: AppScope.adsOf(context)
+                        .isReady(AdPlacement.rescue),
+                    reduceMotion: p.reduceMotion,
+                    onUndo: _applyUndo,
+                    onCoinRescue: _coinRescue,
+                    onAdRescue: _adRescue,
+                    onRetry: _retryAfterFailure,
+                    onOutOfLives: _openOutOfLives,
+                    onHome: _leave,
                   ),
-                ],
-              ),
-            ),
-            if (rescue != null && !_won)
-              Positioned.fill(
-                child: RescueOverlay(
-                  key: ValueKey(_rescueEpoch),
-                  status: rescue,
-                  canUndo: _engine.canUndo && p.undos > 0,
-                  canAddBottle: _engine.canAddBottle,
-                  adReady: AppScope.adsOf(context).isReady(AdPlacement.rescue),
-                  reduceMotion: p.reduceMotion,
-                  onUndo: _applyUndo,
-                  onCoinRescue: _coinRescue,
-                  onAdRescue: _adRescue,
-                  onRetry: _retryAfterFailure,
-                  onOutOfLives: _openOutOfLives,
-                  onHome: _leave,
                 ),
-              ),
-            if (_result != null)
-              Positioned.fill(
-                child: LevelCompleteOverlay(
-                  level: widget.level,
-                  stars: _result!.stars,
-                  coins: _result!.coins,
-                  moves: _result!.moves,
-                  reduceMotion: p.reduceMotion,
-                  coinsPending: p.isRewardPending(widget.level.number),
-                  onReplay: _replay,
+              if (_result != null)
+                Positioned.fill(
+                  child: LevelCompleteOverlay(
+                    level: widget.level,
+                    stars: _result!.stars,
+                    coins: _result!.coins,
+                    moves: _result!.moves,
+                    reduceMotion: p.reduceMotion,
+                    coinsPending: p.isRewardPending(widget.level.number),
+                    onReplay: _replay,
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
