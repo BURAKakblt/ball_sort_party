@@ -4,6 +4,16 @@ import 'package:ball_sort_party/services/ad_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('iOS bundle declares Turkish as its default supported locale', () {
+    final plist = File('ios/Runner/Info.plist').readAsStringSync();
+    expect(
+      plist,
+      contains('<key>CFBundleDevelopmentRegion</key>\n\t<string>tr</string>'),
+    );
+    expect(plist, contains('<key>CFBundleLocalizations</key>'));
+    expect(plist, contains('<string>tr</string>'));
+  });
+
   test('iOS technical beta has a valid non-placeholder AdMob App ID', () {
     final releaseConfig = File('ios/Flutter/Release.xcconfig')
         .readAsStringSync();
