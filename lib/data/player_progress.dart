@@ -523,6 +523,16 @@ class PlayerProgress extends ChangeNotifier {
     return true;
   }
 
+  /// Explicitly abandons a temporary attempt when the player chooses the
+  /// main menu. This does not charge a life and never touches stars, unlocks,
+  /// coins or other permanent progress. An unexpected app close does not call
+  /// this method, so its in-progress attempt remains resumable.
+  bool abandonRun(int level) {
+    if (_runs.remove(level) == null) return false;
+    _commit();
+    return true;
+  }
+
   /// Restarting a FAILED level: costs exactly one life and clears the
   /// attempt, in a single save. Returns false (and changes nothing) when the
   /// level isn't failed or there is no life left.

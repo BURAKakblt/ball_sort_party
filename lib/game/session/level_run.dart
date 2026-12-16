@@ -16,6 +16,8 @@ class LevelRun {
     required this.history,
     required this.moveCount,
     required this.extraBottlesAdded,
+    this.startLayout,
+    this.baseLevelSig,
     this.failReason,
     this.failId,
     this.failureLifeCharged = false,
@@ -35,6 +37,7 @@ class LevelRun {
     BoardStatus? failReason,
     String? failId,
     bool failureLifeCharged = false,
+    String? baseLevelSig,
   }) {
     final failed = status == LevelStatus.failed;
     return LevelRun(
@@ -43,6 +46,8 @@ class LevelRun {
       history: engine.history,
       moveCount: engine.moveCount,
       extraBottlesAdded: engine.extraBottlesAdded,
+      startLayout: engine.initialState.toLayout(),
+      baseLevelSig: baseLevelSig,
       failReason: failed ? failReason : null,
       failId: failed ? failId : null,
       failureLifeCharged: failed ? failureLifeCharged : false,
@@ -56,6 +61,14 @@ class LevelRun {
   final List<Move> history;
   final int moveCount;
   final int extraBottlesAdded;
+
+  /// The actual starting board for this attempt. New randomized attempts
+  /// need this to survive an unexpected app close; old saves omit it and use
+  /// the static level layout.
+  final List<String>? startLayout;
+
+  /// Signature of the published level definition used to create this attempt.
+  final String? baseLevelSig;
 
   /// Why the attempt failed (deadlock / unsolvable), when FAILED.
   final BoardStatus? failReason;
@@ -90,6 +103,8 @@ class LevelRun {
     history: history,
     moveCount: moveCount,
     extraBottlesAdded: extraBottlesAdded,
+    startLayout: startLayout,
+    baseLevelSig: baseLevelSig,
     failReason: failReason,
     failId: failId,
     failureLifeCharged: failureLifeCharged,
@@ -107,6 +122,8 @@ class LevelRun {
     history: history,
     moveCount: moveCount,
     extraBottlesAdded: extraBottlesAdded,
+    startLayout: startLayout,
+    baseLevelSig: baseLevelSig,
     failReason: failReason ?? this.failReason,
     failId: failId,
     failureLifeCharged: failureLifeCharged,
@@ -117,22 +134,35 @@ class LevelRun {
   );
 
   /// Rebuilds the engine for [level].
-  GameEngine toEngine(Level level) => GameEngine.restore(
-    level.createState(),
-    current: GameState.parse(layout, capacity: level.capacity),
-    history: history,
-    moveCount: moveCount,
-    extraBottlesAdded: extraBottlesAdded,
-    proof: proofFor(level),
-  );
+  GameEngine toEngine(Level level) {
+    final attempt = _attemptLevel(level);
+    return GameEngine.restore(
+      attempt.createState(),
+      current: GameState.parse(layout, capacity: attempt.capacity),
+      history: history,
+      moveCount: moveCount,
+      extraBottlesAdded: extraBottlesAdded,
+      proof: proofFor(level),
+    );
+  }
+
+  Level _attemptLevel(Level fallback) => startLayout == null
+      ? fallback
+      : Level(
+          number: fallback.number,
+          layout: startLayout!,
+          par: fallback.par,
+          capacity: fallback.capacity,
+        );
 
   /// A record that provably leads from [level]'s start to [layout]: the saved
   /// one, or (older saves) one rebuilt from [history] — valid when no shuffle
   /// happened. Null when it can't be proven; the attempt still resumes, but
   /// a win can't be verified by the server.
   String? proofFor(Level level) {
+    final attemptLevel = _attemptLevel(level);
     bool reaches(String p) =>
-        SolutionProof.replay(level, p)?.toLayout().join('|') ==
+        SolutionProof.replay(attemptLevel, p)?.toLayout().join('|') ==
         layout.join('|');
     if (proof != null) return reaches(proof!) ? proof : null;
     if (extraBottlesAdded > 1) return null;
@@ -147,8 +177,17 @@ class LevelRun {
   /// a sane bottle count and capacity, valid history indices.
   bool isValidFor(Level level) {
     try {
-      final start = level.createState();
+      final start = _attemptLevel(level).createState();
+      final base = level.createState();
       final state = GameState.parse(layout, capacity: level.capacity);
+      if (baseLevelSig != null && baseLevelSig != signatureOf(level.layout)) {
+        return false;
+      }
+      if (baseLevelSig == null &&
+          startLayout != null &&
+          signatureOf(start.toLayout()) != signatureOf(level.layout)) {
+        return false;
+      }
       if (extraBottlesAdded < 0 || extraBottlesAdded > 1) return false;
       if (state.bottleCount != start.bottleCount + extraBottlesAdded) {
         return false;
@@ -158,13 +197,14 @@ class LevelRun {
           (s.bottles.expand((b) => b).map((t) => t.code).toList()..sort())
               .join();
       if (balls(state) != balls(start)) return false;
+      if (balls(start) != balls(base)) return false;
       if (history.any(
         (m) => m.from >= state.bottleCount || m.to >= state.bottleCount,
       )) {
         return false;
       }
       if (moveCount < 0 || state.isSolved) return false;
-      if (levelSig != null) return levelSig == signatureOf(level.layout);
+      if (levelSig != null) return levelSig == signatureOf(start.toLayout());
       // Older save without a signature: accept only if undoing its history
       // leads back exactly to this level's start (proves same layout).
       var back = state;
@@ -173,7 +213,7 @@ class LevelRun {
         back = back.transferUnchecked(m.to, m.from);
       }
       final expected = [
-        ...level.layout,
+        ...start.toLayout(),
         for (var i = 0; i < extraBottlesAdded; i++) '',
       ];
       return back.toLayout().join('|') == expected.join('|');
@@ -200,6 +240,8 @@ class LevelRun {
     if (rev > 0) 'rev': rev,
     if (updatedAtMs != null) 'at': updatedAtMs,
     if (proof != null) 'proof': proof,
+    if (startLayout != null) 'start': startLayout,
+    if (baseLevelSig != null) 'baseSig': baseLevelSig,
   };
 
   static LevelRun? fromJson(Object? json) {
@@ -212,6 +254,10 @@ class LevelRun {
         status: status,
         failReason: reason == null ? null : BoardStatus.values.byName(reason),
         layout: [for (final b in json['layout'] as List) b as String],
+        startLayout: json['start'] == null
+            ? null
+            : [for (final b in json['start'] as List) b as String],
+        baseLevelSig: json['baseSig'] as String?,
         history: [
           for (final m in json['history'] as List)
             if (m is Map)

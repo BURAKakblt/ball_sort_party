@@ -450,7 +450,13 @@ class _GameScreenState extends State<GameScreen> {
     if (ok == true && mounted) _restartBoard();
   }
 
-  void _leave() => Navigator.of(context).pop();
+  void _leave() {
+    // Choosing the menu is an explicit end of this temporary attempt. A
+    // process kill/background termination never reaches here, so that case
+    // still resumes from the persisted LevelRun on the next launch.
+    _progress.abandonRun(widget.level.number);
+    Navigator.of(context).pop();
+  }
 
   Future<void> _openSettings() async {
     _game.pauseEngine();

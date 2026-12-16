@@ -220,7 +220,7 @@ void main() {
     expect(h.progress.lives, PlayerProgress.maxLives);
   });
 
-  testWidgets('going back to the menu preserves the one failure cost', (
+  testWidgets('going back to the menu preserves the cost but clears the run', (
     tester,
   ) async {
     final h = await _open(tester);
@@ -228,10 +228,11 @@ void main() {
     await h.tapText('ANA MENÜ');
     expect(find.text('MENU'), findsOneWidget);
     expect(h.progress.lives, PlayerProgress.maxLives - 1);
-    expect(h.progress.isLevelFailed(1), isTrue);
+    expect(h.progress.runFor(1), isNull);
+    expect(h.progress.isLevelFailed(1), isFalse);
   });
 
-  testWidgets('FAILED → menu → same level → retry does not double-charge', (
+  testWidgets('FAILED → menu → same level starts a new attempt', (
     tester,
   ) async {
     final h = await _open(tester);
@@ -240,11 +241,10 @@ void main() {
     await h.reopenLevel(h.nav);
     expect(
       find.text('HAMLE KALMADI!'),
-      findsOneWidget,
-      reason: 'no free restart via the menu',
+      findsNothing,
+      reason: 'the old FAILED attempt is not carried into a new entry',
     );
-    expect(h.game.engine.moveCount, 1);
-    await h.tapText('TEKRAR DENE');
+    expect(h.game.engine.moveCount, 0);
     expect(h.progress.lives, PlayerProgress.maxLives - 1);
     expect(h.game.engine.state.toLayout(), _start);
   });

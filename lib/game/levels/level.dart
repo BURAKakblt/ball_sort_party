@@ -8,6 +8,7 @@ class Level {
     required this.layout,
     required this.par,
     this.capacity = 4,
+    this.sourceSignature,
   });
 
   final int number;
@@ -19,6 +20,10 @@ class Level {
   final int par;
 
   final int capacity;
+
+  /// Published layout signature when this is a randomized attempt variant.
+  /// Null for the static definitions in [level_data.dart].
+  final String? sourceSignature;
 
   GameState createState() => GameState.parse(layout, capacity: capacity);
 
