@@ -26,7 +26,10 @@ void main() {
       '1 Ekstra Şişe',
       '2 Karıştırma',
     ]);
-    final total = GiftConfig.pool.fold<double>(0, (a, g) => a + GiftConfig.probability(g));
+    final total = GiftConfig.pool.fold<double>(
+      0,
+      (a, g) => a + GiftConfig.probability(g),
+    );
     expect(total, closeTo(1, 1e-9));
   });
 
@@ -48,7 +51,11 @@ void main() {
     expect(p.canOpenGift, isTrue);
     expect(p.openGift(Random(1)), isNotNull);
     expect(p.canOpenGift, isFalse);
-    expect(p.openGift(Random(1)), isNull, reason: 'same gift never granted twice');
+    expect(
+      p.openGift(Random(1)),
+      isNull,
+      reason: 'same gift never granted twice',
+    );
 
     now = now.add(const Duration(hours: 47, minutes: 59));
     expect(p.canOpenGift, isFalse);
@@ -59,14 +66,17 @@ void main() {
 
   test('reward is added to the account exactly once', () async {
     final p = await fresh();
-    final coins = p.coins, lives = p.lives, bottles = p.extraBottles, shuffles = p.shuffles;
+    final coins = p.coins,
+        lives = p.lives,
+        bottles = p.extraBottles,
+        shuffles = p.shuffles;
     final g = p.openGift(Random(3))!;
     p.openGift(Random(3)); // ignored
     switch (g.kind) {
       case GiftKind.coins:
         expect(p.coins, coins + g.amount);
       case GiftKind.lives:
-        expect(p.lives, lives + g.amount);
+        expect(p.lives, (lives + g.amount).clamp(0, PlayerProgress.maxLives));
       case GiftKind.extraBottles:
         expect(p.extraBottles, bottles + g.amount);
       case GiftKind.shuffles:
@@ -74,10 +84,10 @@ void main() {
     }
   });
 
-  test('gift lives may exceed the max and are not lost', () async {
+  test('gift lives are capped at the maximum', () async {
     final p = await fresh();
     p.addLives(2);
-    expect(p.lives, EconomyConfig.maxLives + 2);
+    expect(p.lives, EconomyConfig.maxLives);
     expect(p.timeToNextLife, isNull);
   });
 

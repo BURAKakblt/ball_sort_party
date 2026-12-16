@@ -47,14 +47,19 @@ void main() {
       expect(p.lives, 0);
       expect(p.hasLives, isFalse);
       expect(p.loseLife(), isFalse);
+      p.addLives(-10);
+      expect(p.lives, 0);
     });
 
-    test('a clock moved backwards does not freeze regeneration forever', () async {
-      final p = await fresh();
-      p.loseLife();
-      now = now.subtract(const Duration(days: 3));
-      expect(p.timeToNextLife!.inMinutes, lessThanOrEqualTo(20));
-    });
+    test(
+      'a clock moved backwards does not freeze regeneration forever',
+      () async {
+        final p = await fresh();
+        p.loseLife();
+        now = now.subtract(const Duration(days: 3));
+        expect(p.timeToNextLife!.inMinutes, lessThanOrEqualTo(20));
+      },
+    );
   });
 
   group('economy', () {
@@ -83,27 +88,33 @@ void main() {
       expect(p.coins, 1200 - 150 - 200 - 100);
     });
 
-    test('insufficient coins blocks purchase and never goes negative', () async {
-      final p = await fresh(); // 200
-      expect(p.buyShuffle(), isTrue); // 50 left
-      final shuffles = p.shuffles;
-      expect(p.buyShuffle(), isFalse);
-      expect(p.buyExtraBottle(), isFalse);
-      expect(p.coins, 50);
-      expect(p.shuffles, shuffles);
-      expect(p.spend(-10, () => true), isFalse);
-      expect(p.coins, greaterThanOrEqualTo(0));
-    });
+    test(
+      'insufficient coins blocks purchase and never goes negative',
+      () async {
+        final p = await fresh(); // 200
+        expect(p.buyShuffle(), isTrue); // 50 left
+        final shuffles = p.shuffles;
+        expect(p.buyShuffle(), isFalse);
+        expect(p.buyExtraBottle(), isFalse);
+        expect(p.coins, 50);
+        expect(p.shuffles, shuffles);
+        expect(p.spend(-10, () => true), isFalse);
+        expect(p.coins, greaterThanOrEqualTo(0));
+      },
+    );
 
-    test('spend is atomic: no charge when the item cannot be applied', () async {
-      final p = await fresh();
-      expect(p.spend(100, () => false), isFalse);
-      expect(p.coins, EconomyConfig.startingCoins);
-      var applied = 0;
-      expect(p.spend(100, () => ++applied > 0), isTrue);
-      expect(applied, 1);
-      expect(p.coins, EconomyConfig.startingCoins - 100);
-    });
+    test(
+      'spend is atomic: no charge when the item cannot be applied',
+      () async {
+        final p = await fresh();
+        expect(p.spend(100, () => false), isFalse);
+        expect(p.coins, EconomyConfig.startingCoins);
+        var applied = 0;
+        expect(p.spend(100, () => ++applied > 0), isTrue);
+        expect(applied, 1);
+        expect(p.coins, EconomyConfig.startingCoins - 100);
+      },
+    );
 
     test('lives cannot be bought above the max', () async {
       final p = await fresh();
@@ -114,23 +125,26 @@ void main() {
       expect(p.coins, coins, reason: 'no charge for nothing');
     });
 
-    test('one life costs 150, refill is priced by missing lives (max 600)', () async {
-      final p = await fresh();
-      p.addCoins(2000);
-      for (var i = 0; i < 5; i++) {
-        p.loseLife();
-      }
-      expect(p.refillPrice, EconomyConfig.fullLivesPrice);
-      var coins = p.coins;
-      expect(p.buyOneLife(), isTrue);
-      expect(p.coins, coins - 150);
-      expect(p.lives, 1);
-      expect(p.refillPrice, 4 * 150);
-      coins = p.coins;
-      expect(p.buyLifeRefill(), isTrue);
-      expect(p.lives, PlayerProgress.maxLives);
-      expect(p.coins, coins - 600);
-    });
+    test(
+      'one life costs 150, refill is priced by missing lives (max 600)',
+      () async {
+        final p = await fresh();
+        p.addCoins(2000);
+        for (var i = 0; i < 5; i++) {
+          p.loseLife();
+        }
+        expect(p.refillPrice, EconomyConfig.fullLivesPrice);
+        var coins = p.coins;
+        expect(p.buyOneLife(), isTrue);
+        expect(p.coins, coins - 150);
+        expect(p.lives, 1);
+        expect(p.refillPrice, 4 * 150);
+        coins = p.coins;
+        expect(p.buyLifeRefill(), isTrue);
+        expect(p.lives, PlayerProgress.maxLives);
+        expect(p.coins, coins - 600);
+      },
+    );
 
     test('items are consumed one at a time and never below zero', () async {
       final p = await fresh();

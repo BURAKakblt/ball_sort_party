@@ -155,13 +155,20 @@ class PlayerProgress extends ChangeNotifier {
 
   // ---------------------------------------------------------------- lives
 
-  /// Current lives. Can exceed [maxLives] temporarily via gifts.
+  /// Current lives, always clamped to [maxLives].
   int get lives {
     _regenerate();
     return _lives;
   }
 
   bool get hasLives => lives > 0;
+
+  /// Central entry rule for home and level selection. A saved attempt may be
+  /// reopened; a new attempt requires at least one current life.
+  bool canStartLevel(int level) {
+    if (level < 1 || level > levelCount) return false;
+    return hasLives || runFor(level) != null;
+  }
 
   /// Time until the next life regenerates, or null when full.
   Duration? get timeToNextLife {
@@ -172,6 +179,11 @@ class PlayerProgress extends ChangeNotifier {
   }
 
   void _regenerate() {
+    if (_lives > maxLives) {
+      _lives = maxLives;
+      _nextLifeAtMs = null;
+      _persist();
+    }
     if (_lives >= maxLives) {
       _nextLifeAtMs = null;
       return;
@@ -214,12 +226,12 @@ class PlayerProgress extends ChangeNotifier {
     return true;
   }
 
-  /// Grants lives (gifts, future rewarded ads). May exceed [maxLives].
+  /// Grants lives (gifts, future rewarded ads), capped at [maxLives].
   /// Local economy only: on the server economy grants come from the server.
   void addLives(int amount) {
-    if (serverEconomy) return;
+    if (amount <= 0 || serverEconomy) return;
     _regenerate();
-    _lives += amount;
+    _lives = min(maxLives, _lives + amount);
     if (_lives >= maxLives) _nextLifeAtMs = null;
     _commit();
   }
@@ -683,7 +695,7 @@ class PlayerProgress extends ChangeNotifier {
         _coins += gift.amount;
       case GiftKind.lives:
         _regenerate();
-        _lives += gift.amount;
+        _lives = min(maxLives, _lives + gift.amount);
         if (_lives >= maxLives) _nextLifeAtMs = null;
       case GiftKind.extraBottles:
         _extraBottles += gift.amount;
@@ -827,7 +839,7 @@ class PlayerProgress extends ChangeNotifier {
     _shuffles = max(0, w.shuffles - pending(Consumable.shuffle));
     _extraBottles = max(0, w.extraBottles - pending(Consumable.extraBottle));
     _undos = max(0, w.undos - pending(Consumable.undo));
-    _lives = w.lives;
+    _lives = w.lives.clamp(0, maxLives);
     _nextLifeAtMs = toLocal(w.nextLifeAtMs);
     for (var i = pending(Consumable.life); i > 0; i--) {
       _regenerate();
@@ -878,7 +890,7 @@ class PlayerProgress extends ChangeNotifier {
         (pick<num>(k)?.toDouble() ?? 0.8).clamp(0, 1).toDouble();
 
     _coins = readInt('coins', EconomyConfig.startingCoins);
-    _lives = readInt('lives', maxLives);
+    _lives = readInt('lives', maxLives).clamp(0, maxLives);
     _nextLifeAtMs = pick<num>('nextLifeAt')?.toInt();
     _unlockedLevel = readInt('unlocked', 1).clamp(1, kLevels.length + 1);
     _stars = {};
@@ -931,7 +943,10 @@ class PlayerProgress extends ChangeNotifier {
       for (final e in runs.entries) {
         final level = int.tryParse('${e.key}');
         final run = LevelRun.fromJson(e.value);
-        if (level == null || run == null || level < 1 || level > kLevels.length) {
+        if (level == null ||
+            run == null ||
+            level < 1 ||
+            level > kLevels.length) {
           continue;
         }
         if (!run.isValidFor(kLevels[level - 1])) continue;

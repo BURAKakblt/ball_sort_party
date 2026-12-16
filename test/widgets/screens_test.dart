@@ -3,6 +3,7 @@ import 'package:ball_sort_party/data/player_progress.dart';
 import 'package:ball_sort_party/game/levels/level_data.dart';
 import 'package:ball_sort_party/game/engine/failure_monitor.dart';
 import 'package:ball_sort_party/screens/game/game_screen.dart';
+import 'package:ball_sort_party/screens/game/launch.dart';
 import 'package:ball_sort_party/screens/game/level_complete_overlay.dart';
 import 'package:ball_sort_party/screens/game/rescue_overlay.dart';
 import 'package:ball_sort_party/screens/game/out_of_lives_screen.dart';
@@ -19,12 +20,20 @@ Future<PlayerProgress> _progress() async {
   return PlayerProgress.load();
 }
 
-Future<void> _pump(WidgetTester tester, Size size, Widget home, PlayerProgress p) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Size size,
+  Widget home,
+  PlayerProgress p,
+) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    AppScope(progress: p, child: MaterialApp(home: home)),
+    AppScope(
+      progress: p,
+      child: MaterialApp(home: home),
+    ),
   );
   await tester.pump(const Duration(milliseconds: 600));
 }
@@ -33,7 +42,9 @@ void main() {
   for (final size in _sizes) {
     final tag = '${size.width.toInt()}x${size.height.toInt()}';
 
-    testWidgets('main shell and all tabs render without overflow @$tag', (tester) async {
+    testWidgets('main shell and all tabs render without overflow @$tag', (
+      tester,
+    ) async {
       final p = await _progress();
       tester.view.physicalSize = size * 3;
       tester.view.devicePixelRatio = 3;
@@ -83,7 +94,51 @@ void main() {
     expect(p.coins, PlayerProgress.startingCoins + 50);
   });
 
-  testWidgets('settings switches change and persist audio preferences', (tester) async {
+  testWidgets('a level starts with every nonzero life count', (tester) async {
+    final p = await _progress();
+    for (var lives = PlayerProgress.maxLives; lives >= 1; lives--) {
+      while (p.lives > lives) {
+        expect(p.loseLife(), isTrue);
+      }
+      expect(p.canStartLevel(1), isTrue, reason: '$lives/5 must start');
+    }
+    while (p.lives > 0) {
+      expect(p.loseLife(), isTrue);
+    }
+    expect(p.canStartLevel(1), isFalse, reason: '0/5 must block a new start');
+  });
+
+  testWidgets('the two-life route opens the game instead of the empty screen', (
+    tester,
+  ) async {
+    final p = await _progress();
+    for (var i = 0; i < 3; i++) {
+      p.loseLife();
+    }
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      AppScope(
+        progress: p,
+        child: MaterialApp(
+          navigatorKey: nav,
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => startLevel(context, 1),
+              child: const Text('start'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('start'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(GameScreen, skipOffstage: false), findsOneWidget);
+    expect(find.byType(OutOfLivesScreen, skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('settings switches change and persist audio preferences', (
+    tester,
+  ) async {
     final p = await _progress();
     await _pump(tester, const Size(430, 932), const SettingsScreen(), p);
     expect(find.text('Arka Plan Müziği'), findsOneWidget);
@@ -98,9 +153,16 @@ void main() {
     expect(reloaded.soundOn, isFalse);
   });
 
-  testWidgets('tutorial, rescue and win overlays fit a 320x568 screen', (tester) async {
+  testWidgets('tutorial, rescue and win overlays fit a 320x568 screen', (
+    tester,
+  ) async {
     final p = await _progress();
-    await _pump(tester, const Size(320, 568), GameScreen(level: kLevels.first), p);
+    await _pump(
+      tester,
+      const Size(320, 568),
+      GameScreen(level: kLevels.first),
+      p,
+    );
     expect(find.textContaining('futbol topu'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
@@ -131,7 +193,13 @@ void main() {
       tester,
       const Size(320, 568),
       Scaffold(
-        body: LevelCompleteOverlay(level: kLevels.last, stars: 3, coins: 50, moves: 15, onReplay: () {}),
+        body: LevelCompleteOverlay(
+          level: kLevels.last,
+          stars: 3,
+          coins: 50,
+          moves: 15,
+          onReplay: () {},
+        ),
       ),
       p,
     );

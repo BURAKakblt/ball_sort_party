@@ -11,7 +11,7 @@ import 'out_of_lives_screen.dart';
 void startLevel(BuildContext context, int levelNumber, {bool replace = false}) {
   final progress = AppScope.read(context);
   final nav = Navigator.of(context);
-  final Widget page = progress.hasLives || progress.runFor(levelNumber) != null
+  final Widget page = progress.canStartLevel(levelNumber)
       ? GameScreen(level: kLevels[levelNumber - 1])
       : const OutOfLivesScreen();
   replace ? nav.pushReplacement(GameRoute(page)) : nav.push(GameRoute(page));
