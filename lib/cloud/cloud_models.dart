@@ -2,7 +2,11 @@ import '../game/session/level_run.dart';
 
 /// Best result for one level, as synced to the cloud.
 class CloudLevelRecord {
-  const CloudLevelRecord({required this.stars, required this.sig, this.completedAtMs});
+  const CloudLevelRecord({
+    required this.stars,
+    required this.sig,
+    this.completedAtMs,
+  });
 
   /// 1..3
   final int stars;
@@ -26,7 +30,11 @@ class CloudLevelRecord {
     if (stars is! num || sig is! String) return null;
     final s = stars.toInt();
     if (s < 1 || s > 3) return null;
-    return CloudLevelRecord(stars: s, sig: sig, completedAtMs: at is num ? at.toInt() : null);
+    return CloudLevelRecord(
+      stars: s,
+      sig: sig,
+      completedAtMs: at is num ? at.toInt() : null,
+    );
   }
 
   @override
@@ -70,7 +78,12 @@ class CloudProgress {
     'schema': schema,
     'unlockedLevel': unlockedLevel,
     'levels': {for (final e in levels.entries) '${e.key}': e.value.toJson()},
-    'runs': {for (final e in runs.entries) '${e.key}': e.value.toJson()},
+    // Extra bottles are temporary, session-scoped rescue state. They remain
+    // in the local save but are never written to Firestore.
+    'runs': {
+      for (final e in runs.entries)
+        if (e.value.extraBottlesAdded == 0) '${e.key}': e.value.toJson(),
+    },
     'updatedAtMs': updatedAtMs,
     if (deviceId != null) 'deviceId': deviceId,
   };
@@ -105,7 +118,9 @@ class CloudProgress {
     final at = json['updatedAtMs'];
     final device = json['deviceId'];
     return CloudProgress(
-      unlockedLevel: unlocked is num ? unlocked.toInt().clamp(1, levelCount + 1) : 1,
+      unlockedLevel: unlocked is num
+          ? unlocked.toInt().clamp(1, levelCount + 1)
+          : 1,
       levels: levels,
       runs: runs,
       updatedAtMs: at is num ? at.toInt() : 0,
