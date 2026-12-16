@@ -18,6 +18,7 @@ class LevelRun {
     required this.extraBottlesAdded,
     this.failReason,
     this.failId,
+    this.failureLifeCharged = false,
     this.levelSig,
     this.rev = 0,
     this.updatedAtMs,
@@ -33,6 +34,7 @@ class LevelRun {
     LevelStatus status, {
     BoardStatus? failReason,
     String? failId,
+    bool failureLifeCharged = false,
   }) {
     final failed = status == LevelStatus.failed;
     return LevelRun(
@@ -43,6 +45,7 @@ class LevelRun {
       extraBottlesAdded: engine.extraBottlesAdded,
       failReason: failed ? failReason : null,
       failId: failed ? failId : null,
+      failureLifeCharged: failed ? failureLifeCharged : false,
       levelSig: signatureOf(engine.initialState.toLayout()),
       proof: engine.proof,
     );
@@ -59,6 +62,11 @@ class LevelRun {
 
   /// Unique id of this failure; rescue purchases use it for idempotency.
   final String? failId;
+
+  /// Whether the one-life cost for this failed attempt was already applied.
+  /// Older saves omit this field and are charged when they are verified as
+  /// genuinely failed.
+  final bool failureLifeCharged;
 
   /// [signatureOf] the level layout this attempt started from (null in saves
   /// written before this field existed).
@@ -84,6 +92,7 @@ class LevelRun {
     extraBottlesAdded: extraBottlesAdded,
     failReason: failReason,
     failId: failId,
+    failureLifeCharged: failureLifeCharged,
     levelSig: levelSig,
     rev: rev,
     updatedAtMs: updatedAtMs,
@@ -100,6 +109,7 @@ class LevelRun {
     extraBottlesAdded: extraBottlesAdded,
     failReason: failReason ?? this.failReason,
     failId: failId,
+    failureLifeCharged: failureLifeCharged,
     levelSig: levelSig,
     rev: rev,
     updatedAtMs: updatedAtMs,
@@ -185,6 +195,7 @@ class LevelRun {
     'moves': moveCount,
     'extra': extraBottlesAdded,
     if (failId != null) 'failId': failId,
+    if (failureLifeCharged) 'lifeCharged': true,
     if (levelSig != null) 'sig': levelSig,
     if (rev > 0) 'rev': rev,
     if (updatedAtMs != null) 'at': updatedAtMs,
@@ -213,6 +224,7 @@ class LevelRun {
         moveCount: (json['moves'] as num).toInt(),
         extraBottlesAdded: (json['extra'] as num).toInt(),
         failId: json['failId'] as String?,
+        failureLifeCharged: json['lifeCharged'] == true,
         levelSig: json['sig'] as String?,
         rev: (json['rev'] as num?)?.toInt() ?? 0,
         updatedAtMs: (json['at'] as num?)?.toInt(),

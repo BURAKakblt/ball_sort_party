@@ -11,8 +11,8 @@ import '../../core/widgets/resource_chips.dart';
 import '../../data/economy_config.dart';
 import '../../game/engine/failure_monitor.dart';
 
-/// "HAMLE KALMADI!" rescue screen. Opening it never costs a life; only the
-/// "Tekrar Dene" action does.
+/// "HAMLE KALMADI!" rescue screen. Entering a real FAILED state charges one
+/// life once; opening this screen or retrying never charges a second life.
 class RescueOverlay extends StatefulWidget {
   const RescueOverlay({
     super.key,
@@ -304,7 +304,7 @@ class _RescueOverlayState extends State<RescueOverlay>
                         const SizedBox(height: 8),
                         Text(
                           p.hasLives
-                              ? 'Bölüm başarısız olarak kaydedildi. Kurtarabilir ya da 1 can ile tekrar deneyebilirsin.'
+                              ? 'Bölüm başarısız olarak kaydedildi ve 1 can uygulandı. Kurtarabilir veya yeniden başlayabilirsin.'
                               : 'Canın yok: kurtarabilir, bekleyebilir veya can alabilirsin.',
                           textAlign: TextAlign.center,
                           style: AppText.body.copyWith(fontSize: 12),

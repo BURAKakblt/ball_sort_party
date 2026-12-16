@@ -143,8 +143,9 @@ class PlayerProgress extends ChangeNotifier {
   bool starsAreCurrent(int level) =>
       isCleared(level) && _starSigs[level] == _currentSig(level);
 
-  static String? _currentSig(int level) =>
-      level >= 1 && level <= kLevels.length ? LevelRun.signatureOf(kLevels[level - 1].layout) : null;
+  static String? _currentSig(int level) => level >= 1 && level <= kLevels.length
+      ? LevelRun.signatureOf(kLevels[level - 1].layout)
+      : null;
   int get totalStars => _stars.values.fold(0, (a, b) => a + b);
   int get levelCount => kLevels.length;
 
@@ -186,7 +187,9 @@ class PlayerProgress extends ChangeNotifier {
     if (now < next) return;
     final gained = 1 + (now - next) ~/ lifeRegen.inMilliseconds;
     _lives = min(maxLives, _lives + gained);
-    _nextLifeAtMs = _lives >= maxLives ? null : next + gained * lifeRegen.inMilliseconds;
+    _nextLifeAtMs = _lives >= maxLives
+        ? null
+        : next + gained * lifeRegen.inMilliseconds;
     _persist();
   }
 
@@ -267,7 +270,11 @@ class PlayerProgress extends ChangeNotifier {
   /// Atomic, idempotent purchase. Coins are deducted only if the player can
   /// afford [cost] AND [apply] succeeds; both changes are saved together.
   /// A repeated [requestId] is never charged or applied twice.
-  PurchaseResult purchase(int cost, bool Function() apply, {String? requestId}) {
+  PurchaseResult purchase(
+    int cost,
+    bool Function() apply, {
+    String? requestId,
+  }) {
     // On the server economy coins are only spent by the server.
     if (serverEconomy) return PurchaseResult.notApplicable;
     if (requestId != null && _processed.contains(requestId)) {
@@ -288,7 +295,8 @@ class PlayerProgress extends ChangeNotifier {
   }
 
   /// [purchase] without a request id; true on success.
-  bool spend(int cost, bool Function() apply) => purchase(cost, apply) == PurchaseResult.success;
+  bool spend(int cost, bool Function() apply) =>
+      purchase(cost, apply) == PurchaseResult.success;
 
   bool wasProcessed(String requestId) => _processed.contains(requestId);
 
@@ -330,10 +338,11 @@ class PlayerProgress extends ChangeNotifier {
     if (serverEconomy) return false;
     _prepareAdRewardDay();
     return switch (type) {
-      'coins50' => _adCoinsToday < EconomyConfig.adCoinsDailyLimit &&
-          (_lastAdCoinsAtMs == null ||
-              _now().millisecondsSinceEpoch - _lastAdCoinsAtMs! >=
-                  EconomyConfig.adCoinsCooldown.inMilliseconds),
+      'coins50' =>
+        _adCoinsToday < EconomyConfig.adCoinsDailyLimit &&
+            (_lastAdCoinsAtMs == null ||
+                _now().millisecondsSinceEpoch - _lastAdCoinsAtMs! >=
+                    EconomyConfig.adCoinsCooldown.inMilliseconds),
       'extraLife' =>
         _adLivesToday < EconomyConfig.adLivesDailyLimit && lives < maxLives,
       'rescue' => _adRescuesToday < EconomyConfig.adRescueDailyLimit,
@@ -350,7 +359,8 @@ class PlayerProgress extends ChangeNotifier {
         _lastAdCoinsAtMs == null) {
       return null;
     }
-    final remaining = EconomyConfig.adCoinsCooldown.inMilliseconds -
+    final remaining =
+        EconomyConfig.adCoinsCooldown.inMilliseconds -
         (_now().millisecondsSinceEpoch - _lastAdCoinsAtMs!);
     return remaining > 0 ? Duration(milliseconds: remaining) : Duration.zero;
   }
@@ -435,11 +445,15 @@ class PlayerProgress extends ChangeNotifier {
       _starSigs[level] = _currentSig(level) ?? legacyStarSig;
     }
     _completedAt[level] = _now().millisecondsSinceEpoch;
-    if (level >= _unlockedLevel) _unlockedLevel = min(level + 1, levelCount + 1);
+    if (level >= _unlockedLevel) {
+      _unlockedLevel = min(level + 1, levelCount + 1);
+    }
     var reward = firstClear ? EconomyConfig.levelReward(level, levelCount) : 0;
     if (serverEconomy) {
       // Paid by the server once it validates the clear (queued; works offline).
-      if (reward > 0 && !_wallet!.rewardedLevels.contains(level) && !isRewardPending(level)) {
+      if (reward > 0 &&
+          !_wallet!.rewardedLevels.contains(level) &&
+          !isRewardPending(level)) {
         _pendingOps.add(
           EconomyOp.levelReward(
             newRequestId('lvl$level'),
@@ -514,11 +528,24 @@ class PlayerProgress extends ChangeNotifier {
     return true;
   }
 
+  /// Clears a FAILED attempt whose life was already charged when failure was
+  /// entered. This keeps retry idempotent and never spends a second life.
+  bool clearChargedFailure(int level) {
+    final run = _runs[level];
+    if (run == null || !run.isFailed || !run.failureLifeCharged) return false;
+    _runs.remove(level);
+    _commit();
+    return true;
+  }
+
   // ---------------------------------------------------------------- cloud sync
 
   static String _newDeviceId() {
     final r = Random.secure();
-    return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    return List.generate(
+      16,
+      (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
   }
 
   /// Signature of each level's current layout.
@@ -548,7 +575,8 @@ class PlayerProgress extends ChangeNotifier {
   /// another device are marked cleared here without paying coins again.
   /// Returns true if anything changed.
   bool applyCloudProgress(CloudProgress cloud) {
-    final merged = ProgressMerge(currentLevelSigs).merge(exportCloudProgress(), cloud);
+    final merged = ProgressMerge(currentLevelSigs)
+        .merge(exportCloudProgress(), cloud);
     var changed = false;
     return transaction(() {
       if (merged.unlockedLevel > _unlockedLevel) {
@@ -571,10 +599,15 @@ class PlayerProgress extends ChangeNotifier {
       for (final n in {..._runs.keys, ...merged.runs.keys}) {
         final run = merged.runs[n];
         if (run == null) {
-          if (_runs.remove(n) != null) changed = true; // finished on another device
-        } else if (run.isValidFor(kLevels[n - 1]) && !identical(run, _runs[n])) {
+          if (_runs.remove(n) != null) {
+            changed = true; // finished on another device
+          }
+        } else if (run.isValidFor(kLevels[n - 1]) &&
+            !identical(run, _runs[n])) {
           final local = _runs[n];
-          if (local == null || local.rev != run.rev || local.isFailed != run.isFailed) {
+          if (local == null ||
+              local.rev != run.rev ||
+              local.isFailed != run.isFailed) {
             _runs[n] = run;
             changed = true;
           }
@@ -625,9 +658,17 @@ class PlayerProgress extends ChangeNotifier {
   Duration get timeUntilGift {
     final last = _lastGiftAtMs;
     if (last == null) return Duration.zero;
-    final remaining = last + EconomyConfig.giftCooldown.inMilliseconds - _now().millisecondsSinceEpoch;
+    final remaining =
+        last +
+        EconomyConfig.giftCooldown.inMilliseconds -
+        _now().millisecondsSinceEpoch;
     // A clock moved backwards never shows more than one full cooldown.
-    return Duration(milliseconds: remaining.clamp(0, EconomyConfig.giftCooldown.inMilliseconds));
+    return Duration(
+      milliseconds: remaining.clamp(
+        0,
+        EconomyConfig.giftCooldown.inMilliseconds,
+      ),
+    );
   }
 
   bool get canOpenGift => timeUntilGift == Duration.zero;
@@ -675,13 +716,18 @@ class PlayerProgress extends ChangeNotifier {
 
   /// Server economies of accounts this device can no longer use (deleted or
   /// replaced guest accounts), kept for a future recovery — newest last.
-  List<Map<String, dynamic>> get archivedEconomies => List.unmodifiable(_archived);
+  List<Map<String, dynamic>> get archivedEconomies =>
+      List.unmodifiable(_archived);
 
   /// Moves the current server economy (uid, last wallet, ops never sent) to
   /// [archivedEconomies] and switches to [wallet] of account [uid]. Nothing
   /// from the old account is transferred: that would need the server to
   /// verify ownership (see docs: account recovery).
-  void replaceServerAccount(String uid, ServerWallet wallet, {required String reason}) {
+  void replaceServerAccount(
+    String uid,
+    ServerWallet wallet, {
+    required String reason,
+  }) {
     transaction(() {
       if (_wallet != null) {
         _archived.add({
@@ -728,7 +774,10 @@ class PlayerProgress extends ChangeNotifier {
   /// The current local balances are kept in the save as a backup.
   void enterServerEconomy(String uid, ServerWallet wallet) {
     transaction(() {
-      _legacyWallet ??= {...legacyWalletForMigration(), 'savedAtMs': _now().millisecondsSinceEpoch};
+      _legacyWallet ??= {
+        ...legacyWalletForMigration(),
+        'savedAtMs': _now().millisecondsSinceEpoch,
+      };
       _walletUid = uid;
       _wallet = wallet;
       _walletOffsetMs = wallet.serverNowMs - _now().millisecondsSinceEpoch;
@@ -740,7 +789,10 @@ class PlayerProgress extends ChangeNotifier {
   /// Applies a wallet from the server and drops the queued ops it has
   /// [resolved] (accepted or finally refused). Older wallets (lower rev)
   /// than the one already held are ignored.
-  void applyServerWallet(ServerWallet wallet, {Set<String> resolved = const {}}) {
+  void applyServerWallet(
+    ServerWallet wallet, {
+    Set<String> resolved = const {},
+  }) {
     if (_wallet == null) return;
     transaction(() {
       _pendingOps.removeWhere((o) => resolved.contains(o.requestId));
@@ -755,7 +807,13 @@ class PlayerProgress extends ChangeNotifier {
 
   void _consumed(Consumable kind) {
     if (serverEconomy) {
-      _pendingOps.add(EconomyOp.consume(newRequestId('use'), kind, issuedAtMs: _now().millisecondsSinceEpoch));
+      _pendingOps.add(
+        EconomyOp.consume(
+          newRequestId('use'),
+          kind,
+          issuedAtMs: _now().millisecondsSinceEpoch,
+        ),
+      );
     }
   }
 
@@ -763,7 +821,8 @@ class PlayerProgress extends ChangeNotifier {
   void _recomputeFromWallet() {
     final w = _wallet!;
     int pending(Consumable c) => _pendingOps.where((o) => o.kind == c).length;
-    int? toLocal(int? serverMs) => serverMs == null ? null : serverMs - _walletOffsetMs;
+    int? toLocal(int? serverMs) =>
+        serverMs == null ? null : serverMs - _walletOffsetMs;
     _coins = w.coins;
     _shuffles = max(0, w.shuffles - pending(Consumable.shuffle));
     _extraBottles = max(0, w.extraBottles - pending(Consumable.extraBottle));
@@ -773,7 +832,9 @@ class PlayerProgress extends ChangeNotifier {
     for (var i = pending(Consumable.life); i > 0; i--) {
       _regenerate();
       if (_lives <= 0) break;
-      if (_lives == maxLives) _nextLifeAtMs = _now().add(lifeRegen).millisecondsSinceEpoch;
+      if (_lives == maxLives) {
+        _nextLifeAtMs = _now().add(lifeRegen).millisecondsSinceEpoch;
+      }
       _lives--;
     }
     _lastDailyClaim = w.dailyDay;
@@ -811,8 +872,10 @@ class PlayerProgress extends ChangeNotifier {
   /// of crashing the game.
   void _fromJson(Map<String, dynamic> m) {
     T? pick<T>(String k) => m[k] is T ? m[k] as T : null;
-    int readInt(String k, int fallback) => max(0, pick<num>(k)?.toInt() ?? fallback);
-    double readVol(String k) => (pick<num>(k)?.toDouble() ?? 0.8).clamp(0, 1).toDouble();
+    int readInt(String k, int fallback) =>
+        max(0, pick<num>(k)?.toInt() ?? fallback);
+    double readVol(String k) =>
+        (pick<num>(k)?.toDouble() ?? 0.8).clamp(0, 1).toDouble();
 
     _coins = readInt('coins', EconomyConfig.startingCoins);
     _lives = readInt('lives', maxLives);
@@ -824,7 +887,13 @@ class PlayerProgress extends ChangeNotifier {
     for (final e in (pick<Map>('stars') ?? const {}).entries) {
       final level = int.tryParse('${e.key}');
       final value = e.value is num ? (e.value as num).toInt() : null;
-      if (level == null || value == null || level < 1 || level > kLevels.length || value < 1) continue;
+      if (level == null ||
+          value == null ||
+          level < 1 ||
+          level > kLevels.length ||
+          value < 1) {
+        continue;
+      }
       _stars[level] = value.clamp(1, 3);
       final sig = sigs['$level'];
       _starSigs[level] = sig is String ? sig : legacyStarSig;
@@ -840,7 +909,9 @@ class PlayerProgress extends ChangeNotifier {
     deviceId = pick<String>('deviceId') ?? _newDeviceId();
     // Never lock a level the player has already cleared.
     for (final level in _stars.keys) {
-      if (level >= _unlockedLevel) _unlockedLevel = min(level + 1, kLevels.length + 1);
+      if (level >= _unlockedLevel) {
+        _unlockedLevel = min(level + 1, kLevels.length + 1);
+      }
     }
     _shuffles = readInt('shuffles', EconomyConfig.startingShuffles);
     _extraBottles = readInt('extraBottles', EconomyConfig.startingExtraBottles);
@@ -860,7 +931,9 @@ class PlayerProgress extends ChangeNotifier {
       for (final e in runs.entries) {
         final level = int.tryParse('${e.key}');
         final run = LevelRun.fromJson(e.value);
-        if (level == null || run == null || level < 1 || level > kLevels.length) continue;
+        if (level == null || run == null || level < 1 || level > kLevels.length) {
+          continue;
+        }
         if (!run.isValidFor(kLevels[level - 1])) continue;
         _runs[level] = run;
       }
@@ -871,14 +944,21 @@ class PlayerProgress extends ChangeNotifier {
     final econ = pick<Map>('econ');
     _wallet = ServerWallet.fromJson(econ?['wallet']);
     _walletUid = econ?['uid'] is String ? econ!['uid'] as String : null;
-    _walletOffsetMs = econ?['offsetMs'] is num ? (econ!['offsetMs'] as num).toInt() : 0;
+    _walletOffsetMs = econ?['offsetMs'] is num
+        ? (econ!['offsetMs'] as num).toInt()
+        : 0;
     _pendingOps = [
       if (_wallet != null)
-        for (final o in (econ?['pending'] is List ? econ!['pending'] as List : const [])) ?EconomyOp.fromJson(o),
+        for (final o
+            in (econ?['pending'] is List ? econ!['pending'] as List : const []))
+          ?EconomyOp.fromJson(o),
     ];
-    _legacyWallet = econ?['legacy'] is Map ? Map<String, dynamic>.from(econ!['legacy'] as Map) : null;
+    _legacyWallet = econ?['legacy'] is Map
+        ? Map<String, dynamic>.from(econ!['legacy'] as Map)
+        : null;
     _archived = [
-      for (final a in (econ?['archived'] is List ? econ!['archived'] as List : const []))
+      for (final a
+          in (econ?['archived'] is List ? econ!['archived'] as List : const []))
         if (a is Map) Map<String, dynamic>.from(a),
     ];
     soundOn = pick<bool>('sound') ?? true;
@@ -893,13 +973,10 @@ class PlayerProgress extends ChangeNotifier {
   void _save() {
     final json = jsonEncode(_toJson());
     _unsaved = true;
-    _store.write(SaveSchema.key, json).then(
-      (ok) {
-        // A newer write may have started meanwhile; only clear if this one won.
-        if (ok && _lastWritten == json) _unsaved = false;
-      },
-      onError: (Object _) {},
-    );
+    _store.write(SaveSchema.key, json).then((ok) {
+      // A newer write may have started meanwhile; only clear if this one won.
+      if (ok && _lastWritten == json) _unsaved = false;
+    }, onError: (Object _) {});
     _lastWritten = json;
   }
 
@@ -919,45 +996,45 @@ class PlayerProgress extends ChangeNotifier {
   }
 
   Map<String, dynamic> _toJson() => {
-        'schema': SaveSchema.current,
-        'coins': _coins,
-        'lives': _lives,
-        'nextLifeAt': _nextLifeAtMs,
-        'unlocked': _unlockedLevel,
-        'stars': {for (final e in _stars.entries) '${e.key}': e.value},
-        'starSigs': {for (final e in _starSigs.entries) '${e.key}': e.value},
-        'completedAt': {for (final e in _completedAt.entries) '${e.key}': e.value},
-        'deviceId': deviceId,
-        'shuffles': _shuffles,
-        'extraBottles': _extraBottles,
-        'undos': _undos,
-        'dailyClaim': _lastDailyClaim,
-        'dailyStreak': _dailyStreak,
-        'giftAt': _lastGiftAtMs,
-        'giftId': _lastGiftId,
-        'adRewardDay': _adRewardDay,
-        'adCoinsToday': _adCoinsToday,
-        'adLivesToday': _adLivesToday,
-        'adRescuesToday': _adRescuesToday,
-        'lastAdCoinsAt': _lastAdCoinsAtMs,
-        'runs': {for (final e in _runs.entries) '${e.key}': e.value.toJson()},
-        'sound': soundOn,
-        'music': musicOn,
-        'sfxVolume': sfxVolume,
-        'musicVolume': musicVolume,
-        'haptics': hapticsOn,
-        'reduceMotion': reduceMotion,
-        'processed': _processed,
-        if (_wallet != null || _legacyWallet != null)
-          'econ': {
-            'uid': _walletUid,
-            'wallet': _wallet?.toJson(),
-            'offsetMs': _walletOffsetMs,
-            'pending': [for (final o in _pendingOps) o.toJson()],
-            'legacy': _legacyWallet,
-            if (_archived.isNotEmpty) 'archived': _archived,
-          },
-      };
+    'schema': SaveSchema.current,
+    'coins': _coins,
+    'lives': _lives,
+    'nextLifeAt': _nextLifeAtMs,
+    'unlocked': _unlockedLevel,
+    'stars': {for (final e in _stars.entries) '${e.key}': e.value},
+    'starSigs': {for (final e in _starSigs.entries) '${e.key}': e.value},
+    'completedAt': {for (final e in _completedAt.entries) '${e.key}': e.value},
+    'deviceId': deviceId,
+    'shuffles': _shuffles,
+    'extraBottles': _extraBottles,
+    'undos': _undos,
+    'dailyClaim': _lastDailyClaim,
+    'dailyStreak': _dailyStreak,
+    'giftAt': _lastGiftAtMs,
+    'giftId': _lastGiftId,
+    'adRewardDay': _adRewardDay,
+    'adCoinsToday': _adCoinsToday,
+    'adLivesToday': _adLivesToday,
+    'adRescuesToday': _adRescuesToday,
+    'lastAdCoinsAt': _lastAdCoinsAtMs,
+    'runs': {for (final e in _runs.entries) '${e.key}': e.value.toJson()},
+    'sound': soundOn,
+    'music': musicOn,
+    'sfxVolume': sfxVolume,
+    'musicVolume': musicVolume,
+    'haptics': hapticsOn,
+    'reduceMotion': reduceMotion,
+    'processed': _processed,
+    if (_wallet != null || _legacyWallet != null)
+      'econ': {
+        'uid': _walletUid,
+        'wallet': _wallet?.toJson(),
+        'offsetMs': _walletOffsetMs,
+        'pending': [for (final o in _pendingOps) o.toJson()],
+        'legacy': _legacyWallet,
+        if (_archived.isNotEmpty) 'archived': _archived,
+      },
+  };
 
   /// Save without notifying (inside a transaction: deferred).
   void _persist() {

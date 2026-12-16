@@ -33,7 +33,12 @@ class LevelSession {
       _status = run.status;
       _failReason = run.failReason;
       // Saves from before failIds existed get a stable one derived from the board.
-      _failId = run.failId ?? (run.isFailed ? 'legacy-${run.moveCount}-${run.layout.join('.')}' : null);
+      _failId =
+          run.failId ??
+          (run.isFailed
+              ? 'legacy-${run.moveCount}-${run.layout.join('.')}'
+              : null);
+      _failureLifeCharged = run.failureLifeCharged;
     } else {
       engine = GameEngine(level.createState());
     }
@@ -46,10 +51,12 @@ class LevelSession {
   LevelStatus _status = LevelStatus.playing;
   BoardStatus? _failReason;
   String? _failId;
+  bool _failureLifeCharged = false;
   int _coinsAwarded = 0;
 
   /// Idempotency key for paid rescues of the current failure.
-  String? get rescueRequestId => isFailed ? 'rescue:${level.number}:$_failId' : null;
+  String? get rescueRequestId =>
+      isFailed ? 'rescue:${level.number}:$_failId' : null;
 
   LevelStatus get status => _status;
   bool get isFailed => _status == LevelStatus.failed;
@@ -68,7 +75,13 @@ class LevelSession {
     }
     progress.saveRun(
       level.number,
-      LevelRun.fromEngine(engine, _status, failReason: _failReason, failId: _failId),
+      LevelRun.fromEngine(
+        engine,
+        _status,
+        failReason: _failReason,
+        failId: _failId,
+        failureLifeCharged: _failureLifeCharged,
+      ),
     );
   }
 
@@ -78,7 +91,21 @@ class LevelSession {
     _status = LevelStatus.failed;
     _failReason = reason;
     _failId = '${DateTime.now().microsecondsSinceEpoch}-${engine.moveCount}';
-    save();
+    progress.transaction(() {
+      _failureLifeCharged = progress.loseLife();
+      save();
+    });
+  }
+
+  /// Charges a legacy FAILED save once it has been checked by the caller and
+  /// confirmed to still be a real dead end. Returns whether a life is charged.
+  bool ensureFailedLifeCharged() {
+    if (!isFailed || _failureLifeCharged) return _failureLifeCharged;
+    progress.transaction(() {
+      _failureLifeCharged = progress.loseLife();
+      save();
+    });
+    return _failureLifeCharged;
   }
 
   /// Paid rescue (e.g. 200 coins → extra bottle) applied atomically: the
@@ -88,7 +115,11 @@ class LevelSession {
   /// [apply] changes the board and returns false if it can't (then nothing
   /// is charged). Only call when the result is known to be playable, or
   /// pass [recoverAfter] = false to keep FAILED until the board is analyzed.
-  PurchaseResult paidRescue(int cost, bool Function() apply, {bool recoverAfter = false}) {
+  PurchaseResult paidRescue(
+    int cost,
+    bool Function() apply, {
+    bool recoverAfter = false,
+  }) {
     final id = rescueRequestId;
     if (id == null) return PurchaseResult.notApplicable;
     return progress.transaction(() {
@@ -118,11 +149,20 @@ class LevelSession {
     _failReason = null;
     _failId = null;
     progress.recoverLevel(level.number, LevelRun.fromEngine(engine, _status));
+    _failureLifeCharged = false;
   }
 
   /// Restart request from the UI. Resets the engine on success.
   RestartResult restart() {
     if (isFailed) {
+      if (_failureLifeCharged) {
+        if (!progress.hasLives) return RestartResult.noLives;
+        if (!progress.clearChargedFailure(level.number)) {
+          return RestartResult.noLives;
+        }
+        _reset();
+        return RestartResult.restartedPaidLife;
+      }
       if (!progress.payRetry(level.number)) return RestartResult.noLives;
       _reset();
       return RestartResult.restartedPaidLife;
@@ -137,6 +177,7 @@ class LevelSession {
     _status = LevelStatus.playing;
     _failReason = null;
     _failId = null;
+    _failureLifeCharged = false;
   }
 
   /// PLAYING → COMPLETED. Rewards are granted once per attempt.
@@ -146,9 +187,14 @@ class LevelSession {
     _status = LevelStatus.completed;
     _failReason = null;
     _failId = null;
+    _failureLifeCharged = false;
     // The record of how the board was solved goes with the reward claim; the
     // server re-plays it before paying (server economy).
-    _coinsAwarded = progress.completeLevel(level.number, stars, proof: engine.proof);
+    _coinsAwarded = progress.completeLevel(
+      level.number,
+      stars,
+      proof: engine.proof,
+    );
     return _coinsAwarded;
   }
 

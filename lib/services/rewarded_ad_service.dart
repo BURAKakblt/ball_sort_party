@@ -194,7 +194,13 @@ class GoogleRewardedAdService extends RewardedAdService {
     );
     try {
       await loaded.ad.show(onUserEarnedReward: (_, _) => earned = true);
-      final sdkConfirmed = await closed.future;
+      // A terminated/backgrounded ad process must not leave the service stuck
+      // in the showing state forever. A timeout is treated exactly like an
+      // incomplete ad: no callback, no reward.
+      final sdkConfirmed = await closed.future.timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => false,
+      );
       if (!sdkConfirmed) return AdResult.notCompleted;
       if (loaded.session case final session?) {
         return await economy.waitForAdReward(session)

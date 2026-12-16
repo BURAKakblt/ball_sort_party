@@ -15,7 +15,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Solvable capacity-2 board where moving F (bottle 0) into the empty bottle
 /// 3 leaves no valid move: ['B', 'BS', 'FS', 'F'].
-const _trapLevel = Level(number: 1, par: 4, capacity: 2, layout: ['BF', 'BS', 'FS', '']);
+const _trapLevel = Level(
+  number: 1,
+  par: 4,
+  capacity: 2,
+  layout: ['BF', 'BS', 'FS', ''],
+);
 const _start = ['BF', 'BS', 'FS', ''];
 
 class _Harness {
@@ -25,8 +30,9 @@ class _Harness {
   final PlayerProgress progress;
   final GlobalKey<NavigatorState> nav;
 
-  BallSortGame get game =>
-      tester.widget<GameWidget<BallSortGame>>(find.byType(GameWidget<BallSortGame>)).game!;
+  BallSortGame get game => tester
+      .widget<GameWidget<BallSortGame>>(find.byType(GameWidget<BallSortGame>))
+      .game!;
 
   Future<void> tapBottle(int i) async {
     final origin = tester.getTopLeft(find.byType(GameWidget<BallSortGame>));
@@ -47,7 +53,11 @@ class _Harness {
     final exact = find.text(text);
     final finder = exact.evaluate().isNotEmpty
         ? exact.last
-        : find.byWidgetPredicate((w) => w is Text && (w.data ?? '').startsWith(text)).first;
+        : find
+              .byWidgetPredicate(
+                (w) => w is Text && (w.data ?? '').startsWith(text),
+              )
+              .first;
     await tester.ensureVisible(finder);
     await tester.tap(finder);
     await settle();
@@ -60,10 +70,16 @@ class _Harness {
   }
 
   /// Leaves the level (to the menu) and opens it again.
-  Future<void> reopenLevel(GlobalKey<NavigatorState> nav, {Level level = _trapLevel}) async {
+  Future<void> reopenLevel(
+    GlobalKey<NavigatorState> nav, {
+    Level level = _trapLevel,
+  }) async {
     nav.currentState!.push(
       MaterialPageRoute<void>(
-        builder: (_) => GameScreen(level: level, analyzer: BoardAnalyzer(check: BoardAnalyzer.syncCheck)),
+        builder: (_) => GameScreen(
+          level: level,
+          analyzer: BoardAnalyzer(check: BoardAnalyzer.syncCheck),
+        ),
       ),
     );
     await settle();
@@ -86,7 +102,10 @@ Future<_Harness> _open(
   await tester.pumpWidget(
     AppScope(
       progress: p,
-      child: MaterialApp(navigatorKey: nav, home: const Scaffold(body: Text('MENU'))),
+      child: MaterialApp(
+        navigatorKey: nav,
+        home: const Scaffold(body: Text('MENU')),
+      ),
     ),
   );
   nav.currentState!.push(
@@ -116,16 +135,20 @@ void main() {
     expect(find.text('HAMLE KALMADI!'), findsNothing);
   });
 
-  testWidgets('dead end opens the rescue screen once, without losing a life', (tester) async {
+  testWidgets('dead end opens the rescue screen once and costs one life', (
+    tester,
+  ) async {
     final h = await _open(tester);
     await h.fallIntoTrap();
     expect(find.text('HAMLE KALMADI!'), findsOneWidget);
-    expect(h.progress.lives, PlayerProgress.maxLives);
+    expect(h.progress.lives, PlayerProgress.maxLives - 1);
     await h.settle();
     expect(find.text('HAMLE KALMADI!'), findsOneWidget);
   });
 
-  testWidgets('undo from the rescue restores the board: FAILED → PLAYING', (tester) async {
+  testWidgets('undo from the rescue restores the board: FAILED → PLAYING', (
+    tester,
+  ) async {
     final h = await _open(tester);
     await h.fallIntoTrap();
     expect(h.progress.isLevelFailed(1), isTrue);
@@ -135,10 +158,12 @@ void main() {
     expect(h.progress.isLevelFailed(1), isFalse);
     expect(h.game.engine.state.toLayout(), _start);
     expect(h.progress.undos, EconomyConfig.startingUndos - 1);
-    expect(h.progress.lives, PlayerProgress.maxLives);
+    expect(h.progress.lives, PlayerProgress.maxLives - 1);
   });
 
-  testWidgets('200 coins buys an extra bottle and continues the level', (tester) async {
+  testWidgets('200 coins buys an extra bottle and continues the level', (
+    tester,
+  ) async {
     final h = await _open(tester);
     await h.fallIntoTrap();
     await h.tapText('200 ALTINLA KURTAR');
@@ -147,7 +172,7 @@ void main() {
     expect(h.game.engine.state.bottleCount, 5);
     expect(find.text('HAMLE KALMADI!'), findsNothing);
     expect(h.progress.isLevelFailed(1), isFalse);
-    expect(h.progress.lives, PlayerProgress.maxLives);
+    expect(h.progress.lives, PlayerProgress.maxLives - 1);
   });
 
   testWidgets('coin rescue is blocked without enough coins', (tester) async {
@@ -160,7 +185,9 @@ void main() {
     expect(h.game.engine.state.bottleCount, 4);
   });
 
-  testWidgets('retry after failure costs exactly one life', (tester) async {
+  testWidgets('retry after failure does not charge a second life', (
+    tester,
+  ) async {
     final h = await _open(tester);
     await h.fallIntoTrap();
     await h.tapText('TEKRAR DENE');
@@ -193,28 +220,38 @@ void main() {
     expect(h.progress.lives, PlayerProgress.maxLives);
   });
 
-  testWidgets('going back to the menu from the rescue does not cost a life', (tester) async {
+  testWidgets('going back to the menu preserves the one failure cost', (
+    tester,
+  ) async {
     final h = await _open(tester);
     await h.fallIntoTrap();
     await h.tapText('ANA MENÜ');
     expect(find.text('MENU'), findsOneWidget);
-    expect(h.progress.lives, PlayerProgress.maxLives);
+    expect(h.progress.lives, PlayerProgress.maxLives - 1);
     expect(h.progress.isLevelFailed(1), isTrue);
   });
 
-  testWidgets('FAILED → menu → same level → still FAILED; retry costs 1 life', (tester) async {
+  testWidgets('FAILED → menu → same level → retry does not double-charge', (
+    tester,
+  ) async {
     final h = await _open(tester);
     await h.fallIntoTrap();
     await h.tapText('ANA MENÜ');
     await h.reopenLevel(h.nav);
-    expect(find.text('HAMLE KALMADI!'), findsOneWidget, reason: 'no free restart via the menu');
+    expect(
+      find.text('HAMLE KALMADI!'),
+      findsOneWidget,
+      reason: 'no free restart via the menu',
+    );
     expect(h.game.engine.moveCount, 1);
     await h.tapText('TEKRAR DENE');
     expect(h.progress.lives, PlayerProgress.maxLives - 1);
     expect(h.game.engine.state.toLayout(), _start);
   });
 
-  testWidgets('FAILED survives an app restart and is shown again', (tester) async {
+  testWidgets('FAILED survives an app restart and is shown again', (
+    tester,
+  ) async {
     // A real level and a real dead end reachable from its start.
     final (level, path) = _reachableDeadlock();
     SharedPreferences.setMockInitialValues({});
@@ -232,25 +269,34 @@ void main() {
     expect(find.text('HAMLE KALMADI!'), findsOneWidget);
     expect(h.game.engine.state.toLayout(), layout);
     expect(reloaded.isLevelFailed(level.number), isTrue);
-    expect(reloaded.lives, PlayerProgress.maxLives);
+    expect(reloaded.lives, PlayerProgress.maxLives - 1);
   });
 
-  testWidgets('a FAILED flag on a playable board (crash after paid rescue) self-heals', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final p = await PlayerProgress.load();
-    final level = kLevels.first;
-    final session = LevelSession(level, p);
-    final m = session.engine.state.validMoves().first;
-    session.engine.move(m.from, m.to);
-    session.save();
-    session.fail(BoardStatus.deadlock); // stale flag: board is still solvable
-    final h = await _open(tester, level: level, progress: await PlayerProgress.load());
-    expect(find.text('HAMLE KALMADI!'), findsNothing);
-    expect(h.progress.isLevelFailed(level.number), isFalse);
-    expect(h.progress.lives, PlayerProgress.maxLives);
-  });
+  testWidgets(
+    'a FAILED flag on a playable board (crash after paid rescue) self-heals',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final p = await PlayerProgress.load();
+      final level = kLevels.first;
+      final session = LevelSession(level, p);
+      final m = session.engine.state.validMoves().first;
+      session.engine.move(m.from, m.to);
+      session.save();
+      session.fail(BoardStatus.deadlock); // stale flag: board is still solvable
+      final h = await _open(
+        tester,
+        level: level,
+        progress: await PlayerProgress.load(),
+      );
+      expect(find.text('HAMLE KALMADI!'), findsNothing);
+      expect(h.progress.isLevelFailed(level.number), isFalse);
+      expect(h.progress.lives, PlayerProgress.maxLives - 1);
+    },
+  );
 
-  testWidgets('winning a level → COMPLETED (rewarded once, attempt cleared)', (tester) async {
+  testWidgets('winning a level → COMPLETED (rewarded once, attempt cleared)', (
+    tester,
+  ) async {
     final h = await _open(tester);
     // Optimal solution: S→empty, S→S, F→F, B→B.
     for (final (from, to) in [(1, 3), (2, 3), (0, 2), (0, 1)]) {

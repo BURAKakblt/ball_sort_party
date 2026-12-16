@@ -187,20 +187,31 @@ class _AdLifeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ads = AppScope.adsOf(context);
-    final ready = ads.isReady(AdPlacement.extraLife);
-    return GameButton(
-      label: 'REKLAM İZLE  +1 CAN',
-      icon: Icons.ondemand_video_rounded,
-      palette: ButtonPalette.purple,
-      badge: ready ? null : 'YAKINDA',
-      onPressed: ready
-          ? () async {
-              // Reward only after the ad SDK confirms completion.
-              if (await ads.show(AdPlacement.extraLife) == AdResult.completed) {
-                onRewarded();
-              }
-            }
-          : null,
+    return ListenableBuilder(
+      listenable: ads,
+      builder: (context, _) {
+        final progress = AppScope.of(context);
+        final ready = ads.isReady(AdPlacement.extraLife);
+        return GameButton(
+          label: 'REKLAM İZLE  +1 CAN',
+          icon: Icons.ondemand_video_rounded,
+          palette: ButtonPalette.purple,
+          badge: ready
+              ? null
+              : progress.lives >= PlayerProgress.maxLives
+              ? 'CANLAR DOLU'
+              : 'YAKINDA',
+          onPressed: ready
+              ? () async {
+                  // Reward only after the ad SDK confirms completion.
+                  if (await ads.show(AdPlacement.extraLife) ==
+                      AdResult.completed) {
+                    onRewarded();
+                  }
+                }
+              : null,
+        );
+      },
     );
   }
 }

@@ -36,4 +36,19 @@ void main() {
 
     expect(run?.history.single, const Move(0, 1));
   });
+
+  test('persists the one-life failure charge marker', () {
+    const run = LevelRun(
+      status: LevelStatus.failed,
+      layout: ['A', ''],
+      history: [Move(0, 1)],
+      moveCount: 1,
+      extraBottlesAdded: 0,
+      failId: 'failure-1',
+      failureLifeCharged: true,
+    );
+    final decoded = LevelRun.fromJson(run.toJson());
+    expect(decoded?.failureLifeCharged, isTrue);
+    expect(decoded?.failId, 'failure-1');
+  });
 }

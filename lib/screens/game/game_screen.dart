@@ -186,6 +186,9 @@ class _GameScreenState extends State<GameScreen> {
     final status = await _analyzer.evaluate(_engine.state);
     if (!mounted || !_session.isFailed) return;
     if (status == BoardStatus.deadlock || status == BoardStatus.unsolvable) {
+      // Migrate an older FAILED save only after confirming it is still a
+      // genuine dead end. Playable rescue saves must not lose a life.
+      _session.ensureFailedLifeCharged();
       if (quiet) return;
       // Still FAILED (the changed board was already saved as FAILED).
       showToast(context, 'Hâlâ çözüm yok — bir hamle daha geri alabilirsin');
