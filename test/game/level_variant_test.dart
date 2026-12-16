@@ -43,6 +43,16 @@ void main() {
       layouts.add(variant.layout.join('|'));
     }
     expect(layouts.length, greaterThanOrEqualTo(2));
+    final ordered = [
+      for (var i = 0; i < 10; i++)
+        LevelVariantFactory.forNewAttempt(
+          level,
+          random: Random(3000 + i),
+        ).layout.join('|'),
+    ];
+    for (var i = 1; i < ordered.length; i++) {
+      expect(ordered[i], isNot(ordered[i - 1]), reason: 'entry $i repeats');
+    }
   });
 
   test(
