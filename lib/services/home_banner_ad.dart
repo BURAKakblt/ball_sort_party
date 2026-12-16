@@ -21,18 +21,33 @@ class HomeBannerAd extends StatefulWidget {
 class _HomeBannerAdState extends State<HomeBannerAd> {
   BannerAd? _banner;
   StreamSubscription<List<ConnectivityResult>>? _network;
+  Timer? _retry;
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
+    widget.runtime.consent.addListener(_onConsentChanged);
     _network = Connectivity().onConnectivityChanged.listen((results) {
-      if (!results.contains(ConnectivityResult.none)) unawaited(_load());
+      if (!results.contains(ConnectivityResult.none)) {
+        _retry?.cancel();
+        _retry = null;
+        unawaited(_load());
+      }
     });
     unawaited(_load());
   }
 
+  void _onConsentChanged() {
+    if (widget.runtime.consent.canRequestAds) {
+      _retry?.cancel();
+      _retry = null;
+      unawaited(_load());
+    }
+  }
+
   Future<void> _load() async {
-    if (_banner != null || !await widget.runtime.start()) return;
+    if (_banner != null || _loading || !await widget.runtime.start()) return;
     final network = await Connectivity().checkConnectivity();
     final unitId = widget.runtime.config.bannerUnitId;
     if (network.contains(ConnectivityResult.none) ||
@@ -40,6 +55,7 @@ class _HomeBannerAdState extends State<HomeBannerAd> {
         !mounted) {
       return;
     }
+    _loading = true;
     final ad = BannerAd(
       size: AdSize.banner,
       adUnitId: unitId,
@@ -50,17 +66,42 @@ class _HomeBannerAdState extends State<HomeBannerAd> {
             loaded.dispose();
             return;
           }
+          _loading = false;
+          _retry?.cancel();
+          _retry = null;
           setState(() => _banner = loaded as BannerAd);
         },
-        onAdFailedToLoad: (failed, _) => failed.dispose(),
+        onAdFailedToLoad: (failed, _) {
+          failed.dispose();
+          _loading = false;
+          if (mounted && _retry == null) {
+            _retry = Timer(const Duration(seconds: 15), () {
+              _retry = null;
+              unawaited(_load());
+            });
+          }
+        },
       ),
     );
-    await ad.load();
+    try {
+      await ad.load();
+    } catch (_) {
+      ad.dispose();
+      _loading = false;
+      if (mounted && _retry == null) {
+        _retry = Timer(const Duration(seconds: 15), () {
+          _retry = null;
+          unawaited(_load());
+        });
+      }
+    }
   }
 
   @override
   void dispose() {
+    widget.runtime.consent.removeListener(_onConsentChanged);
     _network?.cancel();
+    _retry?.cancel();
     _banner?.dispose();
     super.dispose();
   }

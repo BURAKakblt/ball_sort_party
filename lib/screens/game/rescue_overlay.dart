@@ -257,7 +257,9 @@ class _RescueOverlayState extends State<RescueOverlay>
                             icon: Icons.ondemand_video_rounded,
                             height: 50,
                             palette: ButtonPalette.purple,
-                            badge: widget.adReady ? null : 'YAKINDA',
+                            badge: widget.adReady
+                                ? null
+                                : 'REKLAM ŞU ANDA KULLANILAMIYOR',
                             onPressed: widget.adReady && widget.canAddBottle
                                 ? () => _once(widget.onAdRescue)
                                 : null,

@@ -200,7 +200,7 @@ class _AdLifeButton extends StatelessWidget {
               ? null
               : progress.lives >= PlayerProgress.maxLives
               ? 'CANLAR DOLU'
-              : 'YAKINDA',
+              : 'REKLAM ŞU ANDA KULLANILAMIYOR',
           onPressed: ready
               ? () async {
                   // Reward only after the ad SDK confirms completion.

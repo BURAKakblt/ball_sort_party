@@ -38,13 +38,25 @@ class AdsRuntime {
   final AdConfig config;
   final AdConsentService consent;
   Future<bool>? _start;
+  bool _blockedByConsent = false;
 
-  Future<bool> start() => _start ??= _startOnce();
+  Future<bool> start() {
+    // Consent can change from the privacy-options screen after the first
+    // attempt. Do not permanently cache the earlier "not allowed" result.
+    if (_start != null && !(_blockedByConsent && consent.canRequestAds)) {
+      return _start!;
+    }
+    return _start = _startOnce();
+  }
 
   Future<bool> _startOnce() async {
     if (!config.enabled) return false;
     await consent.initialize();
-    if (!consent.canRequestAds) return false;
+    if (!consent.canRequestAds) {
+      _blockedByConsent = true;
+      return false;
+    }
+    _blockedByConsent = false;
     await MobileAds.instance.updateRequestConfiguration(
       RequestConfiguration(testDeviceIds: config.testDeviceIds),
     );
@@ -62,12 +74,15 @@ class GoogleRewardedAdService extends RewardedAdService {
     Connectivity? connectivity,
   }) : _connectivity = connectivity ?? Connectivity() {
     economy.addListener(_onEconomyChanged);
+    runtime.consent.addListener(_onConsentChanged);
   }
 
   final AdsRuntime runtime;
   final EconomyService economy;
   final Connectivity _connectivity;
   final Map<AdPlacement, _LoadedRewardedAd> _ads = {};
+  final Set<AdPlacement> _loading = {};
+  final Map<AdPlacement, Timer> _retryTimers = {};
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
   Timer? _localRetryTimer;
   bool _online = false;
@@ -92,6 +107,13 @@ class GoogleRewardedAdService extends RewardedAdService {
 
   void _onEconomyChanged() {
     if (_online) unawaited(_loadAll());
+  }
+
+  void _onConsentChanged() {
+    notifyListeners();
+    if (_started && _online && runtime.consent.canRequestAds) {
+      unawaited(_loadAll());
+    }
   }
 
   @override
@@ -133,44 +155,69 @@ class GoogleRewardedAdService extends RewardedAdService {
   }
 
   Future<void> _load(AdPlacement placement) async {
-    if (_ads.containsKey(placement) || !_canLoad(placement)) return;
-    final session = economy.canUseServerVerifiedAds
-        ? await economy.createAdRewardSession(placement.name)
-        : null;
-    if (!economy.canUseServerVerifiedAds && !_canUseLocal(placement)) return;
-    final id = runtime.config.rewardedUnitIdFor(placement.name);
-    if ((economy.canUseServerVerifiedAds && session == null) ||
-        id == null ||
-        !_online) {
+    if (_ads.containsKey(placement) ||
+        _loading.contains(placement) ||
+        !_canLoad(placement)) {
       return;
     }
-    await RewardedAd.load(
-      adUnitId: id,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) async {
-          if (session case final s?) {
-            await ad.setServerSideOptions(
-              ServerSideVerificationOptions(
-                userId: s.userId,
-                customData: s.customData,
-              ),
-            );
-          }
-          if (_ads.containsKey(placement) || !_online) {
-            ad.dispose();
-            return;
-          }
-          _ads[placement] = _LoadedRewardedAd(ad, session);
-          notifyListeners();
-        },
-        onAdFailedToLoad: (_) {
-          // No retry timer: retry only on a future network/economy transition
-          // or after the user asks again. This avoids offline request storms.
-          notifyListeners();
-        },
-      ),
-    );
+    _loading.add(placement);
+    notifyListeners();
+    try {
+      final session = economy.canUseServerVerifiedAds
+          ? await economy.createAdRewardSession(placement.name)
+          : null;
+      if (!economy.canUseServerVerifiedAds && !_canUseLocal(placement)) {
+        _finishLoad(placement, retry: false);
+        return;
+      }
+      final id = runtime.config.rewardedUnitIdFor(placement.name);
+      if ((economy.canUseServerVerifiedAds && session == null) ||
+          id == null ||
+          !_online) {
+        _finishLoad(placement, retry: false);
+        return;
+      }
+      await RewardedAd.load(
+        adUnitId: id,
+        request: const AdRequest(),
+        rewardedAdLoadCallback: RewardedAdLoadCallback(
+          onAdLoaded: (ad) async {
+            if (session case final s?) {
+              await ad.setServerSideOptions(
+                ServerSideVerificationOptions(
+                  userId: s.userId,
+                  customData: s.customData,
+                ),
+              );
+            }
+            if (_ads.containsKey(placement) || !_online) {
+              ad.dispose();
+              _finishLoad(placement, retry: false);
+              return;
+            }
+            _ads[placement] = _LoadedRewardedAd(ad, session);
+            _finishLoad(placement, retry: false);
+          },
+          onAdFailedToLoad: (_) => _finishLoad(placement, retry: true),
+        ),
+      );
+    } catch (_) {
+      _finishLoad(placement, retry: true);
+    }
+  }
+
+  void _finishLoad(AdPlacement placement, {required bool retry}) {
+    _loading.remove(placement);
+    if (retry) _scheduleRetry(placement);
+    notifyListeners();
+  }
+
+  void _scheduleRetry(AdPlacement placement) {
+    if (!_online || _retryTimers.containsKey(placement)) return;
+    _retryTimers[placement] = Timer(const Duration(seconds: 15), () {
+      _retryTimers.remove(placement);
+      if (_online) unawaited(_load(placement));
+    });
   }
 
   @override
@@ -223,8 +270,13 @@ class GoogleRewardedAdService extends RewardedAdService {
   @override
   void dispose() {
     economy.removeListener(_onEconomyChanged);
+    runtime.consent.removeListener(_onConsentChanged);
     _networkSubscription?.cancel();
     _localRetryTimer?.cancel();
+    for (final timer in _retryTimers.values) {
+      timer.cancel();
+    }
+    _retryTimers.clear();
     for (final ad in _ads.values) {
       ad.ad.dispose();
     }

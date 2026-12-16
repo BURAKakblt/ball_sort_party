@@ -153,6 +153,16 @@ void main() {
     expect(reloaded.soundOn, isFalse);
   });
 
+  testWidgets('unavailable extra-life ad is not presented as coming soon', (
+    tester,
+  ) async {
+    final p = await _progress();
+    p.loseLife();
+    await _pump(tester, const Size(430, 932), const OutOfLivesScreen(), p);
+    expect(find.text('YAKINDA'), findsNothing);
+    expect(find.text('REKLAM ŞU ANDA KULLANILAMIYOR'), findsOneWidget);
+  });
+
   testWidgets('tutorial, rescue and win overlays fit a 320x568 screen', (
     tester,
   ) async {
@@ -187,6 +197,8 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('ÇÖZÜM KALMADI!'), findsOneWidget);
+    expect(find.text('YAKINDA'), findsNothing);
+    expect(find.text('REKLAM ŞU ANDA KULLANILAMIYOR'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await _pump(
