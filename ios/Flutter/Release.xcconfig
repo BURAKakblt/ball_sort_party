@@ -1,8 +1,8 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
 // Technical TestFlight beta default: ads/rewarded ads stay disabled until
-// production IDs and SSV are ready. Production archive overrides this from
-// the untracked Prod.xcconfig with explicit PROD Firebase values.
+// the production release is explicitly configured. Production archive
+// overrides this from the untracked Prod.xcconfig with explicit PROD values.
 BSP_BUILD_ENV=technical-beta
 FIREBASE_ENV=dev
 FIREBASE_PROD_CONFIGURED=0

@@ -46,9 +46,11 @@ cloud_bootstrap.dart: Firebase init, App Check, emülatörler; hata → "yapıla
   içindeki `prod` alias'ına eklenmiştir; `default` alias hâlâ
   `ball-sort-party-dev`'dir.
 - iOS üretim arşivi için `ios/Flutter/Prod.xcconfig.example` dosyası
-  `Prod.xcconfig` olarak kopyalanmalı, Firebase Console kimlikleri ve gerçek
-  AdMob App ID girilmelidir. `Prod.xcconfig` Git'e alınmaz; Xcode doğrulama
-  adımı eksik/yer tutucu değerlerde arşivi durdurur.
+  `Prod.xcconfig` olarak kopyalanmalı, Firebase Console kimlikleri ve içindeki
+  gerçek AdMob App/unit ID'leri korunmalıdır. Aynı arşivde
+  `APP_ENV=prod`, `ADS_DISABLED=0` ve dört AdMob unit dart-define'i verilmeden
+  Flutter reklam yapılandırması üretime geçmez. `Prod.xcconfig` Git'e alınmaz;
+  Xcode doğrulama adımı eksik/yer tutucu değerlerde arşivi durdurur.
 - Android'de üretim işareti `BSP_BUILD_ENV=production`,
   `FIREBASE_PROD_CONFIGURED=1` ve gerçek `FIREBASE_PROD_PROJECT_ID` ile
   verilmeden build engellenir. Örnek: `android/production.properties.example`.

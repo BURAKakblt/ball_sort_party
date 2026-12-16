@@ -1,3 +1,8 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
+// Physical-device development configuration: Google's official test units
+// only. Production IDs are never used by the Debug build.
+BSP_BUILD_ENV=ad-test
+FIREBASE_ENV=dev
+ADS_DISABLED=0
 ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511

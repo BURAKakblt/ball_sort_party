@@ -138,7 +138,7 @@ class GoogleRewardedAdService extends RewardedAdService {
         ? await economy.createAdRewardSession(placement.name)
         : null;
     if (!economy.canUseServerVerifiedAds && !_canUseLocal(placement)) return;
-    final id = runtime.config.rewardedUnitId;
+    final id = runtime.config.rewardedUnitIdFor(placement.name);
     if ((economy.canUseServerVerifiedAds && session == null) ||
         id == null ||
         !_online) {
