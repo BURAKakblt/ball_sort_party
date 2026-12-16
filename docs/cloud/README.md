@@ -33,6 +33,30 @@ cloud_bootstrap.dart: Firebase init, App Check, emülatörler; hata → "yapıla
 | `lib/firebase_options.dart` | `flutterfire configure` çıktısı (yalnızca herkese açık kimlikler) |
 | `firestore.rules`, `firebase.json`, `test-rules/` | Kurallar, emülatör, kural testleri |
 
+## DEV / PROD ayrımı
+
+- `ball-sort-party-dev` kimlikleri yalnızca debug/DEV akışında kullanılır. Release
+  temel yapılandırması (`ios/Flutter/Release.xcconfig`) teknik beta için
+  `FIREBASE_ENV=dev`, `ADS_DISABLED=1` ve çevrimdışı davranışla gelir; release
+  derlemesi bu ayarlarla DEV Firebase'e bağlanmaz.
+- `FIREBASE_ENV=prod` seçildiğinde `FIREBASE_PROD_*` dart-define değerlerinin
+  tamamı olmadan uygulama **DEV seçeneklerine düşmez**; bulut katmanı
+  `not configured` durumunda kalır.
+- iOS üretim arşivi için `ios/Flutter/Prod.xcconfig.example` dosyası
+  `Prod.xcconfig` olarak kopyalanmalı, Firebase Console kimlikleri ve gerçek
+  AdMob App ID girilmelidir. `Prod.xcconfig` Git'e alınmaz; Xcode doğrulama
+  adımı eksik/yer tutucu değerlerde arşivi durdurur.
+- Android'de üretim işareti `BSP_BUILD_ENV=production`,
+  `FIREBASE_PROD_CONFIGURED=1` ve gerçek `FIREBASE_PROD_PROJECT_ID` ile
+  verilmeden build engellenir. Örnek: `android/production.properties.example`.
+- PROD Firebase projesi henüz yoktur; bu nedenle PROD kimlikleri ve gerçek
+  GoogleService dosyaları bilinçli olarak repoya eklenmemiştir.
+
+İOS/Android üretim derlemesinde Flutter tarafı için aynı kimlikler
+`--dart-define=FIREBASE_ENV=prod` ve `--dart-define=FIREBASE_PROD_*` ile tekrar
+verilmelidir. Eksik, tutarsız veya yer tutucu değerler çevrimdışı kalır; canlı
+mağaza derlemesi için Xcode/Gradle doğrulaması da başarısız olur.
+
 ## Firestore şeması
 
 ```
@@ -85,6 +109,17 @@ lib/economy/                 EconomyService (UI'nın tek giriş noktası), backe
 | `claimDailyReward({requestId, tzOffsetMinutes})` | Günde bir; iki talep arası en az 20 saat |
 | `openGift({requestId})` | 48 saat sunucu saati; ödül sunucuda `crypto.randomInt` ile seçilir |
 | `syncEconomyOps({ops})` | Çevrimdışı kuyruk: eşya/can kullanımı, çözüm kaydıyla ilk tamamlama ödülleri |
+
+### Ödüllü reklam / AdMob SSV
+
+SSV ödülü iki bağımsız sunucu parametresi birlikte `prod` olarak ayarlanmadıkça
+kapalıdır: `ECONOMY_ENV=prod` ve `AD_SSV_REWARDS_ENABLED=true`. Böylece DEV
+projesinde ikinci parametre yanlışlıkla açılsa bile cüzdan değişmez. İstemci önce
+tek kullanımlık oturum alır; Google imzalı callback, oturumdaki ödül türüyle
+eşleşmeden ve `transaction_id` tekilleştirilmeden bakiye değiştiremez. İmza
+doğrulaması başarısız, oturum süresi geçmiş, tekrar kullanılan veya limit/cap
+nedeniyle reddedilen callback'ler ödül üretmez. App Check zorlaması açılmadan
+gerçek reklam ödülleri etkinleştirilmemelidir.
 
 Her istek isteğe bağlı `issuedAtMs` taşır (30 günden eskiyse `expired`).
 
@@ -218,6 +253,8 @@ firebase emulators:exec --only auth,firestore,functions --project demo-ball-sort
 firebase deploy --only functions,firestore:rules --project ball-sort-party-dev
 ```
 App Check zorlaması: `ENFORCE_APP_CHECK=true` parametresi (varsayılan `false`).
+SSV için ayrıca `ECONOMY_ENV=prod` ve `AD_SSV_REWARDS_ENABLED=true` gerekir;
+bu iki değer olmadan callback 503 döner ve sunucu bakiyesi değişmez.
 
 ## App Check
 

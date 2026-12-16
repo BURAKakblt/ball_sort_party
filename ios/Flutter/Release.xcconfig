@@ -2,9 +2,13 @@
 #include "Generated.xcconfig"
 // Technical TestFlight beta default: ads/rewarded ads stay disabled until
 // production IDs and SSV are ready. Production archive overrides this from
-// an untracked Prod.xcconfig with ADS_DISABLED=0 and a real app ID.
+// the untracked Prod.xcconfig with explicit PROD Firebase values.
+BSP_BUILD_ENV=technical-beta
+FIREBASE_ENV=dev
+FIREBASE_PROD_CONFIGURED=0
 ADS_DISABLED=1
 // Google’s documented iOS sample App ID keeps the native SDK validation
 // path valid while ADS_DISABLED=1 prevents any ad request in the beta.
 // Prod.xcconfig must override this with the real production App ID.
 ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511
+#include? "Prod.xcconfig"

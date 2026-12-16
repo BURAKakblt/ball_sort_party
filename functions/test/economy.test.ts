@@ -78,6 +78,12 @@ test('verified rewarded ads enforce the two-minute cooldown', () => {
   assert.equal(second.coins, 100);
 });
 
+test('verified coin rewards respect the server coin cap', () => {
+  const nearCap = fresh({ coins: eco.LIMITS.coinCap - 25 });
+  const credited = eco.applyVerifiedAdReward(nearCap, 'coins50', T0).state;
+  assert.equal(credited.coins, eco.LIMITS.coinCap);
+});
+
 test('lives regenerate on server time: 1 per 20 min, never above max', () => {
   const s = fresh({ lives: 1, nextLifeAtMs: T0 + 20 * 60_000 });
   assert.equal(eco.regen(s, T0 + 19 * 60_000).lives, 1);

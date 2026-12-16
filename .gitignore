@@ -63,5 +63,6 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 database-debug.log
+ios/Flutter/Prod.xcconfig
 .firebase/
 test-rules/node_modules/

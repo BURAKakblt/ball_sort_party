@@ -291,7 +291,7 @@ export function applyVerifiedAdReward(prev: EconomyState, type: AdRewardType, no
   const before = { coins: s.coins, lives: s.lives, shuffles: s.shuffles, extraBottles: s.extraBottles, undos: s.undos };
   switch (type) {
     case 'coins50':
-      s.coins += 50;
+      s.coins = Math.min(LIMITS.coinCap, s.coins + 50);
       break;
     case 'extraLife':
       if (s.lives >= cfg.maxLives) throw new EconomyError('not-applicable', 'lives already full');

@@ -130,6 +130,28 @@ void main() {
       expect(d.sync.isConfigured, isFalse);
     });
 
+    test('a PROD request never falls back to the checked-in DEV options', () async {
+      final d = Device(clock);
+      var optionsRead = false;
+      await startCloud(
+        d.sync,
+        const CloudConfig(
+          mode: CloudMode.auto,
+          emulatorHost: 'localhost',
+          releaseBuild: false,
+          firebaseEnvironment: FirebaseEnvironment.prod,
+        ),
+        readOptions: () {
+          optionsRead = true;
+          throw StateError('DEV options must not be read for PROD');
+        },
+      );
+      expect(optionsRead, isFalse);
+      expect(d.sync.status, SyncStatus.notConfigured);
+      expect(d.sync.detail, contains('PROD'));
+      expect(await d.sync.syncNow(force: true), SyncResult.notConfigured);
+    });
+
     test('local changes are still recorded as unsynced (nothing pretends to be saved online)', () {
       final d = Device(clock);
       d.clear(1, 2);

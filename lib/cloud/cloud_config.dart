@@ -10,11 +10,17 @@ import '../firebase_options.dart';
 ///   default (CLOUD=auto)                       (real project if configured)
 enum CloudMode { auto, emulator, off }
 
+/// Firebase project selection is explicit at build time. A production build
+/// must never fall back to the checked-in DEV options when its PROD options
+/// are missing or malformed.
+enum FirebaseEnvironment { dev, prod, invalid }
+
 class CloudConfig {
   const CloudConfig({
     required this.mode,
     required this.emulatorHost,
     required this.releaseBuild,
+    this.firebaseEnvironment = FirebaseEnvironment.dev,
     this.productionOptions,
     this.appCheckDebugToken,
   });
@@ -41,8 +47,13 @@ class CloudConfig {
       (m) => m.name == raw,
       orElse: () => CloudMode.auto,
     );
+    final firebaseEnvironment = switch (firebaseEnv) {
+      'dev' => FirebaseEnvironment.dev,
+      'prod' => FirebaseEnvironment.prod,
+      _ => FirebaseEnvironment.invalid,
+    };
     final productionOptions =
-        firebaseEnv == 'prod' &&
+        firebaseEnvironment == FirebaseEnvironment.prod &&
             prodApiKey.isNotEmpty &&
             prodAppId.isNotEmpty &&
             prodSenderId.isNotEmpty &&
@@ -58,6 +69,7 @@ class CloudConfig {
         : null;
     return CloudConfig(
       mode: mode,
+      firebaseEnvironment: firebaseEnvironment,
       // The Android emulator reaches the host machine via 10.0.2.2.
       emulatorHost: host.isNotEmpty
           ? host
@@ -73,9 +85,16 @@ class CloudConfig {
   final CloudMode mode;
   final String emulatorHost;
   final bool releaseBuild;
+  final FirebaseEnvironment firebaseEnvironment;
 
   /// Release builds may connect only with explicit, build-time PROD options.
   final FirebaseOptions? productionOptions;
+
+  bool get productionRequested =>
+      firebaseEnvironment == FirebaseEnvironment.prod;
+
+  bool get environmentValid =>
+      firebaseEnvironment != FirebaseEnvironment.invalid;
 
   bool get releaseCloudAllowed => !releaseBuild || productionOptions != null;
 

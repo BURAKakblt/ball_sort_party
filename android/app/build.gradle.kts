@@ -16,11 +16,18 @@ if (signingPropertiesFile.exists()) {
 }
 val releaseBuildRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
 val productionAdmobAppId = providers.gradleProperty("ADMOB_APP_ID_PROD").orNull
+val productionBuildRequested = providers.gradleProperty("BSP_BUILD_ENV").orNull == "production"
+val productionFirebaseProjectId = providers.gradleProperty("FIREBASE_PROD_PROJECT_ID").orNull
+val productionFirebaseConfigured = providers.gradleProperty("FIREBASE_PROD_CONFIGURED").orNull
 if (releaseBuildRequested && signingPropertiesFile.exists().not()) {
     throw GradleException("Release build requires android/key.properties; copy key.properties.example and add your upload keystore.")
 }
 if (releaseBuildRequested && productionAdmobAppId.isNullOrBlank()) {
     throw GradleException("Release build requires ADMOB_APP_ID_PROD; do not ship without a real AdMob app ID.")
+}
+if (productionBuildRequested &&
+    (productionFirebaseConfigured != "1" || productionFirebaseProjectId.isNullOrBlank() || productionFirebaseProjectId.startsWith("__SET_"))) {
+    throw GradleException("Production build requires explicit Firebase PROD project settings; DEV fallback is forbidden.")
 }
 
 android {

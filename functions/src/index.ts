@@ -27,7 +27,7 @@
 import { createPublicKey, createVerify, randomInt, randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, Timestamp, type DocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
-import { defineBoolean } from 'firebase-functions/params';
+import { defineBoolean, defineString } from 'firebase-functions/params';
 import { logger, setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, onRequest, type CallableRequest } from 'firebase-functions/v2/https';
 
@@ -64,6 +64,17 @@ const AD_SSV_REWARDS_ENABLED = defineBoolean('AD_SSV_REWARDS_ENABLED', {
   default: false,
   description: 'Accept verified AdMob rewarded-ad SSV callbacks and credit wallets',
 });
+
+// A second, explicit environment gate keeps a mistakenly enabled DEV
+// parameter from ever becoming real currency. Both values must be set for a
+// production project after its App Check/SSV setup is verified.
+const ECONOMY_ENV = defineString('ECONOMY_ENV', {
+  default: 'dev',
+  description: 'Economy environment; only prod may credit AdMob SSV rewards',
+});
+
+const ssvRewardsEnabled = () =>
+  ECONOMY_ENV.value() === 'prod' && AD_SSV_REWARDS_ENABLED.value();
 
 const db = () => getFirestore();
 const userDoc = (uid: string) => db().collection('users').doc(uid);
@@ -431,7 +442,7 @@ export const createAdRewardSession = callable('createAdRewardSession', async (re
   const d = payload(req.data, ['rewardType']);
   const rewardType = oneOf(d.rewardType, eco.AD_REWARD_TYPES, 'rewardType');
   // Test and pre-launch environments must not create a path to real currency.
-  if (!AD_SSV_REWARDS_ENABLED.value()) return { enabled: false };
+  if (!ssvRewardsEnabled()) return { enabled: false };
   const id = randomUUID();
   const now = Date.now();
   const wallet = await walletRef(uid).get();
@@ -467,7 +478,7 @@ export const admobRewardSsv = onRequest({ cors: false }, async (req, res) => {
     res.status(405).send('GET required');
     return;
   }
-  if (!AD_SSV_REWARDS_ENABLED.value()) {
+  if (!ssvRewardsEnabled()) {
     res.status(503).send('SSV rewards disabled');
     return;
   }
@@ -476,7 +487,20 @@ export const admobRewardSsv = onRequest({ cors: false }, async (req, res) => {
   const transactionId = queryString(req.query.transaction_id);
   const uid = queryString(req.query.user_id);
   const sessionId = queryString(req.query.custom_data);
-  if (!keyId || !signature || !transactionId || !uid || !sessionId || transactionId.length > 200) {
+  if (
+    !keyId ||
+    !signature ||
+    !transactionId ||
+    !uid ||
+    !sessionId ||
+    transactionId.length > 200 ||
+    transactionId.includes('/') ||
+    transactionId === '.' ||
+    transactionId === '..' ||
+    uid.length > 128 ||
+    uid.includes('/') ||
+    !REQUEST_ID.test(sessionId)
+  ) {
     res.status(400).send('invalid callback');
     return;
   }

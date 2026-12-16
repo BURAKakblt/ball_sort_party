@@ -1,0 +1,6 @@
+# Pass these values as Gradle properties/CI secrets for a real production
+# build. Do not copy this file as-is and do not commit credentials.
+BSP_BUILD_ENV=production
+FIREBASE_PROD_CONFIGURED=1
+FIREBASE_PROD_PROJECT_ID=__SET_FIREBASE_PROD_PROJECT_ID__
+ADMOB_APP_ID_PROD=__SET_REAL_ADMOB_ANDROID_APP_ID__

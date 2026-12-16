@@ -32,6 +32,20 @@ Future<void> startCloud(
     sync.markNotConfigured('Bulut kayıt bu derlemede kapalı');
     return;
   }
+  if (!config.environmentValid) {
+    sync.markNotConfigured(
+      'Geçersiz Firebase ortamı — DEV veya PROD açıkça seçilmeli',
+    );
+    return;
+  }
+  if (config.productionRequested && config.productionOptions == null) {
+    // Never call readOptions here: it is the checked-in DEV configuration.
+    // A missing PROD configuration must remain offline even in a debug build.
+    sync.markNotConfigured(
+      'Firebase PROD yapılandırması eksik — DEV projeye bağlanılmadı',
+    );
+    return;
+  }
   final FirebaseOptions options;
   if (config.mode == CloudMode.emulator) {
     options = CloudConfig.demoOptions; // local emulators only, no real project

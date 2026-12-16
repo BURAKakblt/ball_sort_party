@@ -1,0 +1,14 @@
+// Copy this file to ios/Flutter/Prod.xcconfig only after the Firebase PROD
+// project and real AdMob IDs exist. Prod.xcconfig is ignored by Git.
+// Keep these public identifiers in sync with the --dart-define values used
+// for the same archive; never place API secrets or signing credentials here.
+BSP_BUILD_ENV=production
+FIREBASE_ENV=prod
+FIREBASE_PROD_CONFIGURED=1
+FIREBASE_PROD_PROJECT_ID=__SET_FIREBASE_PROD_PROJECT_ID__
+FIREBASE_PROD_APP_ID=__SET_FIREBASE_PROD_APP_ID__
+FIREBASE_PROD_MESSAGING_SENDER_ID=__SET_FIREBASE_PROD_MESSAGING_SENDER_ID__
+FIREBASE_PROD_STORAGE_BUCKET=__SET_FIREBASE_PROD_STORAGE_BUCKET__
+FIREBASE_PROD_IOS_BUNDLE_ID=com.ballsortparty.ballSortParty
+ADS_DISABLED=0
+ADMOB_APP_ID=__SET_REAL_ADMOB_IOS_APP_ID__
