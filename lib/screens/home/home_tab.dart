@@ -117,8 +117,8 @@ class _AdCoinsCard extends StatelessWidget {
                     showToast(
                       context,
                       result == AdResult.completed
-                          ? '+50 altın sunucuda hesabına eklendi'
-                          : 'Reklam ödülü doğrulanamadı',
+                          ? '+50 altın cihazına eklendi'
+                          : 'Reklam tamamlanmadı; ödül verilmedi',
                     );
                   }
                 : null,

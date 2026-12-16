@@ -34,6 +34,13 @@ abstract final class EconomyConfig {
   static const undoPackSize = 5;
   static const rescueWithCoinsPrice = 200;
 
+  // On-device rewarded-ad limits. These values are intentionally kept in the
+  // same shared economy configuration as the existing local balances.
+  static const adCoinsDailyLimit = 5;
+  static const adLivesDailyLimit = 3;
+  static const adRescueDailyLimit = 3;
+  static const adCoinsCooldown = Duration(minutes: 2);
+
   /// Price to fill lives up to max; never more than buying them one by one.
   static int refillPrice(int currentLives) {
     final missing = max(0, maxLives - currentLives);

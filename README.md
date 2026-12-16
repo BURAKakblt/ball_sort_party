@@ -27,7 +27,7 @@ lib/
   game/flame/      Flame tahtası: şişeler, toplar, animasyonlar, parçacıklar
   data/            PlayerProgress (kayıt), EconomyConfig (tüm fiyat/ödüller), GiftConfig (hediye olasılıkları)
   audio/           AudioService (müzik + efekt kanalları, kısma, arka plan) + audioplayers backend
-  services/        RewardedAdService arayüzü (henüz gerçek reklam yok)
+  services/        Banner + ödüllü reklam servisleri (yerel limitli ödüller)
   core/            Tema, renkler, butonlar, diyaloglar, konfeti
   screens/         Ana menü, oyun, seviyeler, mağaza, koleksiyon, ayarlar, can bitti
 tool/level_tool.dart   Seviye üretici + BFS ile optimum hamle (par) hesaplayıcı
@@ -83,5 +83,6 @@ Ayrıntılar ve risk değerlendirmesi: [docs/cloud/README.md](docs/cloud/README.
 
 ## Henüz aktif olmayanlar ("YAKINDA" etiketli)
 
-Reklam izleyerek kurtarma / +1 can / +50 altın (RewardedAdService hazır, SDK yok), gerçek parayla
-altın paketleri, reklamsız sürüm, satın alımları geri yükleme, gizlilik politikası, özel top desenleri, 11+ bölümler.
+Gerçek parayla altın paketleri, reklamsız sürüm, satın alımları geri yükleme, gizlilik politikası,
+özel top desenleri, 11+ bölümler. Ödüllü reklamlar Google test kimlikleriyle geliştirme ortamında
+ve gerçek kimlikler açıkça sağlandığında üretimde çalışır; ekonomi ödülleri cihazda tutulur.

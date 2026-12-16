@@ -416,14 +416,28 @@ class EconomyService extends ChangeNotifier {
     return (outcome, gift);
   }
 
-  /// SSV-backed rewarded ads are available only after server economy is online.
-  /// Keeping the issue/poll protocol here ensures an SDK callback alone can
-  /// never mutate a device wallet.
+  /// Future SSV-backed rewarded ads are available only after server economy is
+  /// online. Keeping this protocol separate ensures the current local path
+  /// never calls Cloud Functions.
   bool get canUseServerVerifiedAds =>
       isServer &&
       _backend != null &&
       _uid != null &&
       _status == EconomyStatus.online;
+
+  /// Local rewarded ads are the production economy until the optional server
+  /// economy is enabled. Cloud Functions are never needed for this path.
+  bool canUseLocalAdReward(String rewardType) =>
+      !isServer && progress.canClaimLocalAdReward(rewardType);
+
+  Duration? localAdRewardWait(String rewardType) =>
+      isServer ? null : progress.localAdRewardWait(rewardType);
+
+  /// Applies one local ad grant after the SDK earned-reward callback. This is
+  /// deliberately separate from the server/SSV methods above so a client
+  /// callback can never mutate a server wallet.
+  bool grantLocalAdReward(String rewardType) =>
+      !isServer && progress.grantLocalAdReward(rewardType);
 
   Future<AdRewardSession?> createAdRewardSession(String rewardType) async {
     if (!canUseServerVerifiedAds) return null;

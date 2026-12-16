@@ -379,7 +379,8 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _adRescue() async {
     final ads = AppScope.adsOf(context);
-    // `completed` means the SSV endpoint credited exactly one extra bottle.
+    // `completed` means the local callback path (or future SSV path) credited
+    // exactly one extra bottle.
     if (await ads.show(AdPlacement.rescue) != AdResult.completed || !mounted) {
       return;
     }

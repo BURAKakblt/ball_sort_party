@@ -112,7 +112,9 @@ class FakeServer implements EconomyBackend {
   }
 
   void _charge(int cost) {
-    if (rateLimited) throw EconomyRefused('rate-limited', wallet, const Duration(seconds: 42));
+    if (rateLimited) {
+      throw EconomyRefused('rate-limited', wallet, const Duration(seconds: 42));
+    }
     if (coins < cost) throw EconomyRefused('insufficient-coins', wallet);
     coins -= cost;
   }
@@ -285,6 +287,65 @@ void main() {
       await e.attach(server, 'uid-1', progressSynced: false);
       expect(server.calls, isEmpty);
       expect(p.serverEconomy, isFalse);
+    });
+
+    group('local rewarded ads', () {
+      test('coins are callback-creditable at most five times with a two-minute gap', () async {
+        final p = open();
+        final e = service(p);
+        expect(e.canUseLocalAdReward('coins50'), isTrue);
+        expect(e.grantLocalAdReward('coins50'), isTrue);
+        expect(p.coins, 250);
+        expect(e.canUseLocalAdReward('coins50'), isFalse);
+
+        for (var i = 1; i < EconomyConfig.adCoinsDailyLimit; i++) {
+          now = now.add(EconomyConfig.adCoinsCooldown);
+          expect(e.grantLocalAdReward('coins50'), isTrue);
+        }
+        expect(p.coins, 200 + 50 * EconomyConfig.adCoinsDailyLimit);
+        now = now.add(EconomyConfig.adCoinsCooldown);
+        expect(e.grantLocalAdReward('coins50'), isFalse);
+
+        await settle();
+        final restarted = open();
+        expect(restarted.coins, p.coins);
+        expect(restarted.canClaimLocalAdReward('coins50'), isFalse);
+      });
+
+      test('life ads are capped at three per day and never exceed five lives', () async {
+        final p = open();
+        final e = service(p);
+        expect(e.grantLocalAdReward('extraLife'), isFalse, reason: 'full lives');
+        expect(p.loseLife(), isTrue);
+        for (var i = 0; i < EconomyConfig.adLivesDailyLimit; i++) {
+          expect(e.grantLocalAdReward('extraLife'), isTrue);
+          if (i + 1 < EconomyConfig.adLivesDailyLimit) {
+            expect(p.loseLife(), isTrue);
+          }
+        }
+        expect(p.lives, PlayerProgress.maxLives);
+        expect(e.grantLocalAdReward('extraLife'), isFalse);
+      });
+
+      test('rescue ads grant one bottle at most three times and persist', () async {
+        final p = open();
+        final e = service(p);
+        for (var i = 0; i < EconomyConfig.adRescueDailyLimit; i++) {
+          expect(e.grantLocalAdReward('rescue'), isTrue);
+        }
+        expect(p.extraBottles, EconomyConfig.startingExtraBottles + 3);
+        expect(e.grantLocalAdReward('rescue'), isFalse);
+        await settle();
+        expect(open().extraBottles, p.extraBottles);
+      });
+
+      test('all local ad counters reset on the next UTC day', () {
+        final p = open();
+        final e = service(p);
+        expect(e.grantLocalAdReward('coins50'), isTrue);
+        now = DateTime(2026, 11, 30, 12);
+        expect(e.grantLocalAdReward('coins50'), isTrue);
+      });
     });
   });
 

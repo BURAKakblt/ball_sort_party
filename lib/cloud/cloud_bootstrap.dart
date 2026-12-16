@@ -69,7 +69,7 @@ Future<void> startCloud(
   try {
     final FirebaseAuth auth;
     final FirebaseFirestore db;
-    final FirebaseFunctions functions;
+    FirebaseFunctions? functions;
     if (config.mode != CloudMode.emulator) {
       // A production build must not reuse the native DEFAULT app: the
       // checked-in iOS plist/Android google-services file is DEV. Use a
@@ -86,10 +86,12 @@ Future<void> startCloud(
           .activate(providerAndroid: plan.android, providerApple: plan.apple);
       auth = FirebaseAuth.instanceFor(app: app);
       db = FirebaseFirestore.instanceFor(app: app);
-      functions = FirebaseFunctions.instanceFor(
-        app: app,
-        region: FunctionsEconomyBackend.region,
-      );
+      if (economy != null) {
+        functions = FirebaseFunctions.instanceFor(
+          app: app,
+          region: FunctionsEconomyBackend.region,
+        );
+      }
     } else {
       // A separate named app for the demo project, so the emulator build can
       // never fall back to the real project configured in [DEFAULT].
@@ -101,10 +103,12 @@ Future<void> startCloud(
       db = FirebaseFirestore.instanceFor(app: app);
       await auth.useAuthEmulator(config.emulatorHost, CloudConfig.authPort);
       db.useFirestoreEmulator(config.emulatorHost, CloudConfig.firestorePort);
-      functions = FirebaseFunctions.instanceFor(
-        app: app,
-        region: FunctionsEconomyBackend.region,
-      )..useFunctionsEmulator(config.emulatorHost, CloudConfig.functionsPort);
+      if (economy != null) {
+        functions = FirebaseFunctions.instanceFor(
+          app: app,
+          region: FunctionsEconomyBackend.region,
+        )..useFunctionsEmulator(config.emulatorHost, CloudConfig.functionsPort);
+      }
     }
     await sync.attach(
       auth: FirebaseAuthService(auth),
@@ -114,7 +118,7 @@ Future<void> startCloud(
       // The economy follows the progress sync: after every successful upload
       // it connects (the first switch to the server needs the uploaded
       // progress, which caps the imported balance) and flushes queued ops.
-      final backend = FunctionsEconomyBackend(functions);
+      final backend = FunctionsEconomyBackend(functions!);
       void onSync() {
         final user = sync.user;
         if (sync.status == SyncStatus.idle && user != null) {

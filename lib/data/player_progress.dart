@@ -100,6 +100,11 @@ class PlayerProgress extends ChangeNotifier {
   late int _dailyStreak;
   int? _lastGiftAtMs;
   String? _lastGiftId;
+  String? _adRewardDay;
+  late int _adCoinsToday;
+  late int _adLivesToday;
+  late int _adRescuesToday;
+  int? _lastAdCoinsAtMs;
   late Map<int, LevelRun> _runs;
 
   // Server economy (null wallet = local economy).
@@ -293,6 +298,88 @@ class PlayerProgress extends ChangeNotifier {
     if (amount <= 0 || serverEconomy) return;
     _coins += amount;
     _commit();
+  }
+
+  /// Adds a locally earned rescue bottle. Server wallets never use this path.
+  void addExtraBottle() {
+    if (serverEconomy) return;
+    _extraBottles++;
+    _commit();
+  }
+
+  String _adDay() {
+    final now = _now().toUtc();
+    return '${now.year.toString().padLeft(4, '0')}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
+  }
+
+  void _prepareAdRewardDay() {
+    final today = _adDay();
+    if (_adRewardDay == today) return;
+    _adRewardDay = today;
+    _adCoinsToday = 0;
+    _adLivesToday = 0;
+    _adRescuesToday = 0;
+    _lastAdCoinsAtMs = null;
+    _persist();
+  }
+
+  /// Whether a local rewarded-ad grant can be applied right now.
+  bool canClaimLocalAdReward(String type) {
+    if (serverEconomy) return false;
+    _prepareAdRewardDay();
+    return switch (type) {
+      'coins50' => _adCoinsToday < EconomyConfig.adCoinsDailyLimit &&
+          (_lastAdCoinsAtMs == null ||
+              _now().millisecondsSinceEpoch - _lastAdCoinsAtMs! >=
+                  EconomyConfig.adCoinsCooldown.inMilliseconds),
+      'extraLife' =>
+        _adLivesToday < EconomyConfig.adLivesDailyLimit && lives < maxLives,
+      'rescue' => _adRescuesToday < EconomyConfig.adRescueDailyLimit,
+      _ => false,
+    };
+  }
+
+  /// Remaining local cooldown for a coin ad, or null when no timed retry is
+  /// useful (daily cap reached, another reward type, or server economy).
+  Duration? localAdRewardWait(String type) {
+    if (serverEconomy || type != 'coins50') return null;
+    _prepareAdRewardDay();
+    if (_adCoinsToday >= EconomyConfig.adCoinsDailyLimit ||
+        _lastAdCoinsAtMs == null) {
+      return null;
+    }
+    final remaining = EconomyConfig.adCoinsCooldown.inMilliseconds -
+        (_now().millisecondsSinceEpoch - _lastAdCoinsAtMs!);
+    return remaining > 0 ? Duration(milliseconds: remaining) : Duration.zero;
+  }
+
+  /// Applies exactly one local rewarded-ad grant. The caller must invoke this
+  /// only after the Mobile Ads earned-reward callback has fired.
+  bool grantLocalAdReward(String type) {
+    if (!canClaimLocalAdReward(type)) return false;
+    return transaction(() {
+      switch (type) {
+        case 'coins50':
+          _coins += 50;
+          _adCoinsToday++;
+          _lastAdCoinsAtMs = _now().millisecondsSinceEpoch;
+        case 'extraLife':
+          _regenerate();
+          if (_lives >= maxLives) return false;
+          _lives++;
+          _adLivesToday++;
+          if (_lives >= maxLives) _nextLifeAtMs = null;
+        case 'rescue':
+          _extraBottles++;
+          _adRescuesToday++;
+        default:
+          return false;
+      }
+      _commit();
+      return true;
+    });
   }
 
   bool buyShuffle() => spend(EconomyConfig.shufflePrice, () {
@@ -762,6 +849,11 @@ class PlayerProgress extends ChangeNotifier {
     _dailyStreak = readInt('dailyStreak', 0);
     _lastGiftAtMs = pick<num>('giftAt')?.toInt();
     _lastGiftId = pick<String>('giftId');
+    _adRewardDay = pick<String>('adRewardDay');
+    _adCoinsToday = readInt('adCoinsToday', 0);
+    _adLivesToday = readInt('adLivesToday', 0);
+    _adRescuesToday = readInt('adRescuesToday', 0);
+    _lastAdCoinsAtMs = pick<num>('lastAdCoinsAt')?.toInt();
     _runs = {};
     final runs = m['runs'];
     if (runs is Map) {
@@ -843,6 +935,11 @@ class PlayerProgress extends ChangeNotifier {
         'dailyStreak': _dailyStreak,
         'giftAt': _lastGiftAtMs,
         'giftId': _lastGiftId,
+        'adRewardDay': _adRewardDay,
+        'adCoinsToday': _adCoinsToday,
+        'adLivesToday': _adLivesToday,
+        'adRescuesToday': _adRescuesToday,
+        'lastAdCoinsAt': _lastAdCoinsAtMs,
         'runs': {for (final e in _runs.entries) '${e.key}': e.value.toJson()},
         'sound': soundOn,
         'music': musicOn,

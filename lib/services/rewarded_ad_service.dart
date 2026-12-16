@@ -9,11 +9,12 @@ import '../economy/economy_service.dart';
 import 'ad_config.dart';
 import 'ad_consent_service.dart';
 
-/// Result of showing a rewarded ad. `completed` means the SSV backend, not
-/// just the device SDK, has credited the reward exactly once.
+/// Result of showing a rewarded ad. `completed` means the SDK earned-reward
+/// callback fired and the selected local/server economy accepted one grant.
 enum AdResult { completed, notCompleted }
 
-/// What a rewarded ad unlocks. Names are also the validated server reward IDs.
+/// What a rewarded ad unlocks. Names remain compatible with the future SSV
+/// backend, while the current release applies them on the device.
 enum AdPlacement { coins50, rescue, extraLife }
 
 abstract class RewardedAdService extends ChangeNotifier {
@@ -52,8 +53,8 @@ class AdsRuntime {
   }
 }
 
-/// Loads opt-in rewarded ads only while the device has a network route, UMP
-/// permits requests, and Cloud Functions can issue an SSV-bound session.
+/// Loads opt-in rewarded ads only while the device has a network route and UMP
+/// permits requests. Local rewards do not call Cloud Functions or SSV.
 class GoogleRewardedAdService extends RewardedAdService {
   GoogleRewardedAdService({
     required this.runtime,
@@ -68,6 +69,7 @@ class GoogleRewardedAdService extends RewardedAdService {
   final Connectivity _connectivity;
   final Map<AdPlacement, _LoadedRewardedAd> _ads = {};
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
+  Timer? _localRetryTimer;
   bool _online = false;
   bool _started = false;
   bool _showing = false;
@@ -94,36 +96,67 @@ class GoogleRewardedAdService extends RewardedAdService {
 
   @override
   bool isReady(AdPlacement placement) =>
-      !_showing && _ads.containsKey(placement);
+      !_showing &&
+      _online &&
+      _ads.containsKey(placement) &&
+      (_canUseLocal(placement) || economy.canUseServerVerifiedAds);
+
+  bool _canUseLocal(AdPlacement placement) =>
+      economy.canUseLocalAdReward(placement.name);
+
+  bool _canLoad(AdPlacement placement) =>
+      _canUseLocal(placement) || economy.canUseServerVerifiedAds;
 
   Future<void> _loadAll() async {
-    if (!_online ||
-        !runtime.config.enabled ||
-        !runtime.consent.canRequestAds ||
-        !economy.canUseServerVerifiedAds) {
+    if (!_online || !runtime.config.enabled || !runtime.consent.canRequestAds) {
+      return;
+    }
+    if (!_canLoad(AdPlacement.coins50) &&
+        !_canLoad(AdPlacement.extraLife) &&
+        !_canLoad(AdPlacement.rescue)) {
+      _scheduleLocalRetry();
       return;
     }
     for (final placement in AdPlacement.values) {
-      if (!_ads.containsKey(placement)) unawaited(_load(placement));
+      if (!_ads.containsKey(placement) && _canLoad(placement)) {
+        unawaited(_load(placement));
+      }
     }
+    _scheduleLocalRetry();
+  }
+
+  void _scheduleLocalRetry() {
+    final wait = economy.localAdRewardWait(AdPlacement.coins50.name);
+    if (wait == null || wait <= Duration.zero) return;
+    _localRetryTimer?.cancel();
+    _localRetryTimer = Timer(wait, _loadAll);
   }
 
   Future<void> _load(AdPlacement placement) async {
-    if (_ads.containsKey(placement) || !economy.canUseServerVerifiedAds) return;
-    final session = await economy.createAdRewardSession(placement.name);
+    if (_ads.containsKey(placement) || !_canLoad(placement)) return;
+    final session = economy.canUseServerVerifiedAds
+        ? await economy.createAdRewardSession(placement.name)
+        : null;
+    if (!economy.canUseServerVerifiedAds && !_canUseLocal(placement)) return;
     final id = runtime.config.rewardedUnitId;
-    if (session == null || id == null || !_online) return;
+    if ((economy.canUseServerVerifiedAds && session == null) ||
+        id == null ||
+        !_online) {
+      return;
+    }
     await RewardedAd.load(
       adUnitId: id,
       request: const AdRequest(),
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) async {
-          await ad.setServerSideOptions(
-            ServerSideVerificationOptions(
-              userId: session.userId,
-              customData: session.customData,
-            ),
-          );
+          if (session case final s?) {
+            await ad.setServerSideOptions(
+              ServerSideVerificationOptions(
+                userId: s.userId,
+                customData: s.customData,
+              ),
+            );
+          }
           if (_ads.containsKey(placement) || !_online) {
             ad.dispose();
             return;
@@ -162,9 +195,13 @@ class GoogleRewardedAdService extends RewardedAdService {
     try {
       await loaded.ad.show(onUserEarnedReward: (_, _) => earned = true);
       final sdkConfirmed = await closed.future;
-      // The SDK completion is insufficient by design. Only this server poll
-      // turns it into a game reward; duplicate client events cannot do so.
-      return sdkConfirmed && await economy.waitForAdReward(loaded.session)
+      if (!sdkConfirmed) return AdResult.notCompleted;
+      if (loaded.session case final session?) {
+        return await economy.waitForAdReward(session)
+            ? AdResult.completed
+            : AdResult.notCompleted;
+      }
+      return economy.grantLocalAdReward(placement.name)
           ? AdResult.completed
           : AdResult.notCompleted;
     } catch (_) {
@@ -172,6 +209,7 @@ class GoogleRewardedAdService extends RewardedAdService {
     } finally {
       _showing = false;
       unawaited(_load(placement));
+      _scheduleLocalRetry();
       notifyListeners();
     }
   }
@@ -180,6 +218,7 @@ class GoogleRewardedAdService extends RewardedAdService {
   void dispose() {
     economy.removeListener(_onEconomyChanged);
     _networkSubscription?.cancel();
+    _localRetryTimer?.cancel();
     for (final ad in _ads.values) {
       ad.ad.dispose();
     }
@@ -192,5 +231,5 @@ class _LoadedRewardedAd {
   const _LoadedRewardedAd(this.ad, this.session);
 
   final RewardedAd ad;
-  final AdRewardSession session;
+  final AdRewardSession? session;
 }

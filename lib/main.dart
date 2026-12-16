@@ -60,5 +60,8 @@ Future<void> main() async {
   unawaited(ads.start());
   // Offline-first: the game is already running; the cloud connects in the
   // background (or reports "not configured") and never blocks play.
-  unawaited(startCloud(sync, CloudConfig.fromEnvironment(), economy: economy));
+  // Firebase is used only for progress/stars in this release. The optional
+  // Cloud Functions economy backend remains in the source for later, but is
+  // not attached to the production app.
+  unawaited(startCloud(sync, CloudConfig.fromEnvironment()));
 }

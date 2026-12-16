@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -87,36 +88,33 @@ class ShopScreen extends StatelessWidget {
             price: p.canBuyLife ? p.refillPrice : EconomyConfig.fullLivesPrice,
             onBuy: p.canBuyLife ? () => buy(ShopItem.lifeRefill, 'Canların doldu!') : null,
           ),
-          const _Section('ALTIN PAKETLERİ'),
-          const _ShopItem(
-            icon: Icons.savings_rounded,
-            color: AppColors.gold,
-            title: '1.000 Altın',
-            subtitle: 'Gerçek ödeme henüz aktif değil',
-            soon: true,
-          ),
-          const _ShopItem(
-            icon: Icons.diamond_rounded,
-            color: AppColors.turquoise,
-            title: 'Mega Paket',
-            subtitle: '5.000 altın + 10 güçlendirici',
-            soon: true,
-          ),
-          const _Section('DİĞER'),
-          const _ShopItem(
-            icon: Icons.ondemand_video_rounded,
-            color: AppColors.violet,
-            title: 'Reklam İzle +50 Altın',
-            subtitle: 'Ödüllü reklamlar henüz aktif değil',
-            soon: true,
-          ),
-          const _ShopItem(
-            icon: Icons.block_rounded,
-            color: AppColors.pink,
-            title: 'Reklamsız Sürüm',
-            subtitle: 'Tek seferlik satın alma',
-            soon: true,
-          ),
+          // Real-money offers remain available to UI development builds only;
+          // they are not exposed in a release/App Store artifact.
+          if (!kReleaseMode) ...[
+            const _Section('ALTIN PAKETLERİ'),
+            const _ShopItem(
+              icon: Icons.savings_rounded,
+              color: AppColors.gold,
+              title: '1.000 Altın',
+              subtitle: 'Gerçek ödeme henüz aktif değil',
+              soon: true,
+            ),
+            const _ShopItem(
+              icon: Icons.diamond_rounded,
+              color: AppColors.turquoise,
+              title: 'Mega Paket',
+              subtitle: '5.000 altın + 10 güçlendirici',
+              soon: true,
+            ),
+            const _Section('DİĞER'),
+            const _ShopItem(
+              icon: Icons.block_rounded,
+              color: AppColors.pink,
+              title: 'Reklamsız Sürüm',
+              subtitle: 'Tek seferlik satın alma',
+              soon: true,
+            ),
+          ],
         ],
       ),
     );

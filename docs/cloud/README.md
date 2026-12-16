@@ -121,6 +121,18 @@ lib/economy/                 EconomyService (UI'nın tek giriş noktası), backe
 
 ### Ödüllü reklam / AdMob SSV
 
+İlk ücretsiz mağaza sürümünde ödüllü reklam ekonomisi cihaz üzerindedir:
+`GoogleRewardedAdService`, yalnızca Google Mobile Ads SDK'sının
+`onUserEarnedReward` callback'i tamamlandıktan sonra `PlayerProgress` içine tek
+ödül yazar. +50 altın günde 5, +1 can günde 3 kez; altın reklamları arasında
+2 dakika vardır. Sayaçlar ve ödüller yerel kayıtta kalır, çevrimdışı reklam
+butonları kapalıdır ve bu akış Cloud Functions/SSV çağırmaz. Firebase yalnızca
+ilerleme ve yıldız senkronizasyonu için başlatılır.
+
+Sunucu ekonomisi ve aşağıdaki SSV protokolü ileride kullanılmak üzere korunur;
+mevcut uygulama başlangıcı `EconomyService`'i Cloud Functions backend'ine
+bağlamaz.
+
 SSV ödülü iki bağımsız sunucu parametresi birlikte `prod` olarak ayarlanmadıkça
 kapalıdır: `ECONOMY_ENV=prod` ve `AD_SSV_REWARDS_ENABLED=true`. Böylece DEV
 projesinde ikinci parametre yanlışlıkla açılsa bile cüzdan değişmez. İstemci önce

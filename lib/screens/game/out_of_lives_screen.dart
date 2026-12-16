@@ -48,15 +48,11 @@ class _OutOfLivesScreenState extends State<OutOfLivesScreen> {
     _show(outcome == EconomyOutcome.success, done, economyMessage(outcome));
   }
 
-  /// The ad service returns success only after the SSV backend has changed the
-  /// wallet; do not grant a second client-side life in server economy.
+  /// The ad service has already applied the local grant (or refreshed the
+  /// future server wallet) before this callback is invoked.
   void _adLife() {
     final p = AppScope.read(context);
-    if (p.serverEconomy) {
-      _show(p.lives > 0, '+1 can!', 'Reklam ödülü doğrulanamadı');
-      return;
-    }
-    _show(false, '', 'Reklam ödülleri sunucu bağlantısı gerektirir');
+    _show(p.lives > 0, '+1 can!', 'Reklam tamamlanmadı; ödül verilmedi');
   }
 
   void _show(bool ok, String done, String failure) {
