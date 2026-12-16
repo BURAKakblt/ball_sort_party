@@ -273,6 +273,18 @@ bu iki değer olmadan callback 503 döner ve sunucu bakiyesi değişmez.
   Token gizlidir, repoya eklenmez.
 - Release derleme: Android Play Integrity, iOS App Attest (+DeviceCheck yedeği).
 - Emülatör modunda App Check etkinleştirilmez (emülatörler zorlamaz).
+- iOS hedefinde `ios/Runner/Runner.entitlements` içindeki
+  `com.apple.developer.devicecheck` entitlement'ı App Attest için tanımlıdır;
+  Runner hedefinin Debug/Release/Profile ayarları bu dosyayı kullanır.
+- Apple Developer provisioning profile'ı Team ID `M8ZPWR5P7D`, bundle ID
+  `com.ballsortparty.ballSortParty` ve DeviceCheck/App Attest capability'siyle
+  yeniden üretmelidir. Yerel makinede uygun provisioning profile yoksa
+  otomatik signing ile Xcode bunu hesabından indirmelidir.
+- `cloud_bootstrap.dart` önce Firebase uygulamasını başlatır, ardından App Check'i
+  etkinleştirir; Auth/Firestore/Functions nesneleri bundan sonra oluşturulur.
+  Aktivasyon hatası bulut bağlantısını `not configured` durumuna alır ve oyunu
+  çevrimdışı bırakır. App Attest desteklenmeyen cihazlarda SDK'nın
+  DeviceCheck fallback'i seçilir.
 
 **Enforcement kapalı.** Kayıtlı token'lar ve gerçek trafik doğrulandıktan sonra açılmalı.
 
