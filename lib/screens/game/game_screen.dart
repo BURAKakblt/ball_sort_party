@@ -254,11 +254,10 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _applyUndo() {
-    if (_progress.undos <= 0 || !_engine.canUndo) return;
-    if (_game.undo()) {
-      _progress.useUndo();
-      _afterRescueAction();
-    }
+    // FAILED is a terminal state until an explicit rescue succeeds. This
+    // guard also protects against stale callbacks from the old overlay.
+    if (_session.isFailed) return;
+    _session.undo();
   }
 
   Future<void> _shuffle() async {
@@ -455,7 +454,7 @@ class _GameScreenState extends State<GameScreen> {
     if (ok == true && mounted) _restartBoard();
   }
 
-  void _leave() {
+  Future<void> _leave() async {
     // Choosing the menu is an explicit end of this temporary attempt. A
     // process kill/background termination never reaches here, so that case
     // still resumes from the persisted LevelRun on the next launch.
@@ -468,6 +467,11 @@ class _GameScreenState extends State<GameScreen> {
       'removed': removed,
       'lives': _progress.lives,
     });
+    // Do not let a rapid menu → start tap race the tombstone write. The
+    // in-memory state is already cleared, while flush guarantees the same
+    // state is durable before the route is removed.
+    await _progress.flush();
+    if (!mounted) return;
     Navigator.of(context).pop();
   }
 
@@ -566,18 +570,19 @@ class _GameScreenState extends State<GameScreen> {
                         child: GameWidget(game: _game),
                       ),
                     ),
-                    _PowerUpBar(
-                      canUndo: _engine.canUndo && !_won && p.hasLives,
-                      undos: p.undos,
-                      shuffles: p.shuffles,
-                      extraBottles: p.extraBottles,
-                      canAddBottle: _engine.canAddBottle,
-                      enabled: !_won,
-                      onUndo: _undo,
-                      onShuffle: _shuffle,
-                      onExtraBottle: _extraBottle,
-                      onRestart: _confirmRestart,
-                    ),
+                    if (rescue == null)
+                      _PowerUpBar(
+                        canUndo: _engine.canUndo && !_won && p.hasLives,
+                        undos: p.undos,
+                        shuffles: p.shuffles,
+                        extraBottles: p.extraBottles,
+                        canAddBottle: _engine.canAddBottle,
+                        enabled: !_won,
+                        onUndo: _undo,
+                        onShuffle: _shuffle,
+                        onExtraBottle: _extraBottle,
+                        onRestart: _confirmRestart,
+                      ),
                   ],
                 ),
               ),
@@ -586,12 +591,10 @@ class _GameScreenState extends State<GameScreen> {
                   child: RescueOverlay(
                     key: ValueKey(_rescueEpoch),
                     status: rescue,
-                    canUndo: _engine.canUndo && p.undos > 0 && p.hasLives,
                     canAddBottle: _engine.canAddBottle,
                     adReady: AppScope.adsOf(context)
                         .isReady(AdPlacement.rescue),
                     reduceMotion: p.reduceMotion,
-                    onUndo: _applyUndo,
                     onCoinRescue: _coinRescue,
                     onAdRescue: _adRescue,
                     onRetry: _retryAfterFailure,

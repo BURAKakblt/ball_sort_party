@@ -17,10 +17,8 @@ class RescueOverlay extends StatefulWidget {
   const RescueOverlay({
     super.key,
     required this.status,
-    required this.canUndo,
     required this.canAddBottle,
     required this.adReady,
-    required this.onUndo,
     required this.onCoinRescue,
     required this.onAdRescue,
     required this.onRetry,
@@ -31,13 +29,9 @@ class RescueOverlay extends StatefulWidget {
 
   final BoardStatus status;
 
-  /// A move to undo exists AND the player has an undo left.
-  final bool canUndo;
-
   /// The level's extra-bottle slot is still free.
   final bool canAddBottle;
   final bool adReady;
-  final VoidCallback onUndo;
   final VoidCallback onCoinRescue;
   final VoidCallback onAdRescue;
   final VoidCallback onRetry;
@@ -214,23 +208,6 @@ class _RescueOverlayState extends State<RescueOverlay>
                         _stagger(
                           0,
                           GameButton(
-                            label: p.undos > 0
-                                ? 'GERİ AL  (${p.undos})'
-                                : 'GERİ AL',
-                            icon: Icons.undo_rounded,
-                            height: 50,
-                            badge: widget.canUndo
-                                ? null
-                                : (p.undos == 0 ? 'HAK YOK' : null),
-                            onPressed: widget.canUndo
-                                ? () => _once(widget.onUndo)
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        _stagger(
-                          1,
-                          GameButton(
                             label: coinLabel,
                             icon: Icons.add_box_rounded,
                             height: 50,
@@ -251,7 +228,7 @@ class _RescueOverlayState extends State<RescueOverlay>
                           ),
                         const SizedBox(height: 10),
                         _stagger(
-                          2,
+                          1,
                           GameButton(
                             label: 'REKLAMLA KURTAR',
                             icon: Icons.ondemand_video_rounded,
@@ -267,7 +244,7 @@ class _RescueOverlayState extends State<RescueOverlay>
                         ),
                         const SizedBox(height: 10),
                         _stagger(
-                          3,
+                          2,
                           Row(
                             children: [
                               Expanded(

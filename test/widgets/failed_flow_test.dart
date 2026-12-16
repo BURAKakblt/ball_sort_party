@@ -144,7 +144,7 @@ Future<_Harness> _open(
 }
 
 void main() {
-  testWidgets('the FAILED screen exposes the undo rescue when available', (
+  testWidgets('the FAILED screen does not expose an undo rescue', (
     tester,
   ) async {
     final h = await _open(tester);
@@ -155,7 +155,7 @@ void main() {
         of: find.byType(RescueOverlay),
         matching: find.textContaining('GERİ AL'),
       ),
-      findsOneWidget,
+      findsNothing,
     );
   });
 
@@ -165,9 +165,13 @@ void main() {
     final h = await _open(tester, lives: 1);
     await h.fallIntoTrap();
     expect(h.progress.lives, 0);
-    final undo = h.powerUp('Geri Al');
-    expect(undo.onPressed, isNull);
-    undo.onPressed?.call(); // a tap delivered to the stale widget
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is RoundIconButton && w.caption == 'Geri Al',
+      ),
+      findsNothing,
+    );
+    expect(h.game.engine.undo(), isNull); // stale callback cannot revive FAILED
     await h.settle();
     expect(h.progress.isLevelFailed(1), isTrue, reason: 'still FAILED');
     expect(h.game.engine.moveCount, 1);

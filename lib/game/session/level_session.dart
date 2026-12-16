@@ -25,9 +25,11 @@ enum RestartResult {
 /// - Starting / resuming a level is free; closing the app never costs a life.
 /// - Manual restart is free while PLAYING.
 /// - Restarting while FAILED costs exactly one life (if any).
-/// - A successful rescue (undo, coins, ad) or a win clears FAILED.
+/// - A successful bottle/coin/ad rescue or a win clears FAILED.
 class LevelSession {
   LevelSession(this.level, this.progress) {
+    _blockedByLives =
+        progress.lives <= 0 && progress.runFor(level.number) == null;
     sessionId =
         '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}-${level.number}';
     final run = progress.runFor(level.number);
@@ -46,6 +48,7 @@ class LevelSession {
     } else {
       engine = GameEngine(level.createState());
     }
+    engine.setUndoAllowed(_status == LevelStatus.playing && !_blockedByLives);
     sessionTrace('session_open', {
       'level': level.number,
       'session': sessionId,
@@ -68,6 +71,11 @@ class LevelSession {
   int _coinsAwarded = 0;
   bool _hasBeenPersisted = false;
   bool _abandoned = false;
+  late final bool _blockedByLives;
+
+  /// A brand-new attempt cannot be created while the local life balance is 0.
+  /// A saved FAILED attempt is deliberately exempt so it can still be rescued.
+  bool get canPlay => !_blockedByLives;
 
   /// Idempotency key for paid rescues of the current failure.
   String? get rescueRequestId =>
@@ -83,7 +91,7 @@ class LevelSession {
 
   /// Persists the current board (after moves, undo, power-ups).
   void save() {
-    if (_abandoned) return;
+    if (_abandoned || _blockedByLives) return;
     if (_hasBeenPersisted && progress.runFor(level.number) == null) {
       // The route was abandoned through PlayerProgress while an analyzer or
       // board callback was still in flight.
@@ -115,7 +123,7 @@ class LevelSession {
 
   /// PLAYING → FAILED (deadlock or proven unsolvable).
   void fail(BoardStatus reason) {
-    if (_status != LevelStatus.playing) return;
+    if (_status != LevelStatus.playing || _blockedByLives) return;
     // Analyzer work can finish after the route was explicitly abandoned.
     // Never charge a life or recreate that abandoned run.
     if (_abandoned ||
@@ -128,6 +136,7 @@ class LevelSession {
     }
     final before = progress.lives;
     _status = LevelStatus.failed;
+    engine.setUndoAllowed(false);
     _failReason = reason;
     _failId = '${DateTime.now().microsecondsSinceEpoch}-${engine.moveCount}';
     progress.transaction(() {
@@ -193,6 +202,7 @@ class LevelSession {
   void recover() {
     if (!isFailed) return;
     _status = LevelStatus.playing;
+    engine.setUndoAllowed(true);
     _failReason = null;
     _failId = null;
     progress.recoverLevel(level.number, LevelRun.fromEngine(engine, _status));
@@ -201,6 +211,7 @@ class LevelSession {
 
   /// Restart request from the UI. Resets the engine on success.
   RestartResult restart() {
+    if (_blockedByLives) return RestartResult.noLives;
     if (isFailed) {
       if (_failureLifeCharged) {
         if (!progress.hasLives) return RestartResult.noLives;
@@ -231,6 +242,7 @@ class LevelSession {
 
   void _reset() {
     engine.reset();
+    engine.setUndoAllowed(true);
     _status = LevelStatus.playing;
     _failReason = null;
     _failId = null;
@@ -243,6 +255,7 @@ class LevelSession {
   int complete(int stars) {
     if (isCompleted) return _coinsAwarded;
     _status = LevelStatus.completed;
+    engine.setUndoAllowed(false);
     _failReason = null;
     _failId = null;
     _failureLifeCharged = false;
@@ -259,7 +272,24 @@ class LevelSession {
 
   /// Replay after a win starts a new free attempt.
   void replay() {
+    if (_blockedByLives) return;
     _reset();
+  }
+
+  /// Undo is an ACTIVE-only transition. FAILED boards must be rescued with
+  /// the explicit bottle/ad/coin paths; a stale callback cannot revive them.
+  bool undo() {
+    if (_blockedByLives ||
+        isFailed ||
+        isCompleted ||
+        !engine.canUndo ||
+        progress.undos <= 0) {
+      return false;
+    }
+    if (engine.undo() == null) return false;
+    if (!progress.useUndo()) return false;
+    save();
+    return true;
   }
 
   /// Explicit menu exit. Background termination intentionally does not call

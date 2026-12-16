@@ -90,15 +90,27 @@ void main() {
     },
   );
 
-  test('FAILED → undo → PLAYING (persisted)', () async {
+  test('FAILED → undo is rejected and keeps the one life cost', () async {
     final p = await fresh();
     final s = failedSession(p);
-    expect(s.engine.undo(), isNotNull);
-    s.save(); // board change saved while still FAILED
+    expect(s.undo(), isFalse);
+    expect(s.engine.undo(), isNull);
     expect(p.isLevelFailed(1), isTrue);
-    s.recover();
+    expect(s.status, LevelStatus.failed);
+    expect(p.lives, PlayerProgress.maxLives - 1);
+    expect((await reopen()).isLevelFailed(1), isTrue);
+  });
+
+  test('ACTIVE undo remains available and consumes one undo only', () async {
+    final p = await fresh();
+    final s = LevelSession(level1, p);
+    final move = s.engine.state.validMoves().first;
+    s.engine.move(move.from, move.to);
+    expect(s.undo(), isTrue);
     expect(s.status, LevelStatus.playing);
-    expect((await reopen()).isLevelFailed(1), isFalse);
+    expect(s.engine.state.toLayout(), level1.layout);
+    expect(p.undos, EconomyConfig.startingUndos - 1);
+    expect(p.lives, PlayerProgress.maxLives);
   });
 
   test('FAILED → 200 coins rescue → PLAYING, coins charged once', () async {

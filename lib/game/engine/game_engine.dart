@@ -6,7 +6,13 @@ import 'solution_proof.dart';
 import 'solver.dart';
 
 /// Why a move was rejected.
-enum InvalidReason { sameBottle, sourceEmpty, sourceComplete, targetFull, mismatch }
+enum InvalidReason {
+  sameBottle,
+  sourceEmpty,
+  sourceComplete,
+  targetFull,
+  mismatch,
+}
 
 /// Outcome of tapping a bottle.
 sealed class TapResult {
@@ -84,6 +90,7 @@ class GameEngine {
   int? _selected;
   int _moveCount = 0;
   int _extraBottlesAdded = 0;
+  bool _undoAllowed = true;
 
   /// Replayable record of this attempt (see [SolutionProof]); one entry per
   /// step (a restored record is kept as one leading entry).
@@ -104,6 +111,10 @@ class GameEngine {
   /// verification of a win; null when unknown (attempt restored from an old
   /// save without a record).
   String? get proof => _proofLost ? null : _proof.join();
+
+  /// Session-level guard used to make FAILED/COMPLETED undo impossible even
+  /// when a stale UI callback still holds the engine reference.
+  void setUndoAllowed(bool allowed) => _undoAllowed = allowed;
 
   /// True when the player cannot make any move (and the puzzle isn't solved).
   bool get isStuck => !isSolved && !_state.hasValidMoves;
@@ -163,7 +174,7 @@ class GameEngine {
 
   /// Reverts the last move. Returns the reverted move (from→to as played).
   Move? undo() {
-    if (_history.isEmpty) return null;
+    if (!_undoAllowed || _history.isEmpty) return null;
     final last = _history.removeLast();
     _state = _state.transferUnchecked(last.to, last.from);
     _dropLastMoveFromProof();

@@ -146,18 +146,13 @@ void main() {
     expect(find.text('HAMLE KALMADI!'), findsOneWidget);
   });
 
-  testWidgets('undo from the rescue restores the board: FAILED → PLAYING', (
-    tester,
-  ) async {
+  testWidgets('FAILED rescue screen has no undo action', (tester) async {
     final h = await _open(tester);
     await h.fallIntoTrap();
     expect(h.progress.isLevelFailed(1), isTrue);
-    await h.tapText('GERİ AL');
-    expect(find.text('HAMLE KALMADI!'), findsNothing);
-    expect(find.text('ÇÖZÜM KALMADI!'), findsNothing);
-    expect(h.progress.isLevelFailed(1), isFalse);
-    expect(h.game.engine.state.toLayout(), _start);
-    expect(h.progress.undos, EconomyConfig.startingUndos - 1);
+    expect(find.text('GERİ AL'), findsNothing);
+    expect(find.text('REKLAMLA KURTAR'), findsOneWidget);
+    expect(find.text('200 ALTINLA KURTAR'), findsOneWidget);
     expect(h.progress.lives, PlayerProgress.maxLives - 1);
   });
 

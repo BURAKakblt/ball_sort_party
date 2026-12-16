@@ -182,10 +182,8 @@ void main() {
       Scaffold(
         body: RescueOverlay(
           status: BoardStatus.unsolvable,
-          canUndo: true,
           canAddBottle: true,
           adReady: false,
-          onUndo: () {},
           onCoinRescue: () {},
           onAdRescue: () {},
           onRetry: () {},
