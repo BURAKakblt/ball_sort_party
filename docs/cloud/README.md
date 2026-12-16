@@ -42,6 +42,9 @@ cloud_bootstrap.dart: Firebase init, App Check, emülatörler; hata → "yapıla
 - `FIREBASE_ENV=prod` seçildiğinde `FIREBASE_PROD_*` dart-define değerlerinin
   tamamı olmadan uygulama **DEV seçeneklerine düşmez**; bulut katmanı
   `not configured` durumunda kalır.
+- Oluşturulan PROD projesi `ball-sort-party-prod` olarak `.firebaserc`
+  içindeki `prod` alias'ına eklenmiştir; `default` alias hâlâ
+  `ball-sort-party-dev`'dir.
 - iOS üretim arşivi için `ios/Flutter/Prod.xcconfig.example` dosyası
   `Prod.xcconfig` olarak kopyalanmalı, Firebase Console kimlikleri ve gerçek
   AdMob App ID girilmelidir. `Prod.xcconfig` Git'e alınmaz; Xcode doğrulama
@@ -49,8 +52,14 @@ cloud_bootstrap.dart: Firebase init, App Check, emülatörler; hata → "yapıla
 - Android'de üretim işareti `BSP_BUILD_ENV=production`,
   `FIREBASE_PROD_CONFIGURED=1` ve gerçek `FIREBASE_PROD_PROJECT_ID` ile
   verilmeden build engellenir. Örnek: `android/production.properties.example`.
-- PROD Firebase projesi henüz yoktur; bu nedenle PROD kimlikleri ve gerçek
-  GoogleService dosyaları bilinçli olarak repoya eklenmemiştir.
+- PROD Firebase projesi oluşturulmuştur. Downloads'taki
+  `GoogleService-Info.plist` dosyası `PROJECT_ID=ball-sort-party-prod` ve
+  `BUNDLE_ID=com.ballsortparty.ballSortParty` olarak doğrulanmıştır. Dosya ve
+  API anahtarı repoya eklenmemiştir; üretim derlemesinde yerel/CI secret olarak
+  sağlanmalıdır.
+- Yerel dosyayı tekrar doğrulamak için `tool/validate_firebase_prod_plist.sh`
+  çalıştırılabilir; bu araç yalnızca beklenen proje ve bundle kimliklerini
+  kontrol eder, plist'i repoya kopyalamaz.
 
 İOS/Android üretim derlemesinde Flutter tarafı için aynı kimlikler
 `--dart-define=FIREBASE_ENV=prod` ve `--dart-define=FIREBASE_PROD_*` ile tekrar
