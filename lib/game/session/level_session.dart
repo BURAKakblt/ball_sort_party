@@ -28,8 +28,8 @@ enum RestartResult {
 /// - A successful bottle/coin/ad rescue or a win clears FAILED.
 class LevelSession {
   LevelSession(this.level, this.progress) {
-    _blockedByLives =
-        progress.lives <= 0 && progress.runFor(level.number) == null;
+    final savedRun = progress.runFor(level.number);
+    _blockedByLives = progress.lives <= 0 && !(savedRun?.isFailed ?? false);
     sessionId =
         '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}-${level.number}';
     final run = progress.runFor(level.number);

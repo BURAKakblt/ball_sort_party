@@ -167,10 +167,12 @@ class PlayerProgress extends ChangeNotifier {
   bool get hasLives => lives > 0;
 
   /// Central entry rule for home and level selection. A saved attempt may be
-  /// reopened; a new attempt requires at least one current life.
+  /// reopened while it is FAILED (for rescue); a new or ACTIVE attempt
+  /// requires at least one current life.
   bool canStartLevel(int level) {
     if (level < 1 || level > levelCount) return false;
-    return hasLives || runFor(level) != null;
+    final run = runFor(level);
+    return hasLives || run?.isFailed == true;
   }
 
   /// Time until the next life regenerates, or null when full.

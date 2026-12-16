@@ -117,6 +117,19 @@ void main() {
     expect(s.undo(), isFalse);
   });
 
+  test('0 lives: a saved ACTIVE run cannot be reopened as gameplay', () async {
+    final p = await fresh();
+    final s = playOneMove(p);
+    expect(p.runFor(1), isNotNull);
+    while (p.lives > 0) {
+      p.loseLife();
+    }
+    expect(p.canStartLevel(1), isFalse);
+    expect(LevelSession(level1, p).canPlay, isFalse);
+    s.abandon();
+    expect(p.runFor(1), isNull);
+  });
+
   test('a rescue ad reward is not a transferable inventory bottle', () async {
     final p = await fresh();
     final before = p.extraBottles;
