@@ -4,4 +4,7 @@
 // production IDs and SSV are ready. Production archive overrides this from
 // an untracked Prod.xcconfig with ADS_DISABLED=0 and a real app ID.
 ADS_DISABLED=1
-ADMOB_APP_ID=__MISSING_PROD_ADMOB_APP_ID__
+// Google’s documented iOS sample App ID keeps the native SDK validation
+// path valid while ADS_DISABLED=1 prevents any ad request in the beta.
+// Prod.xcconfig must override this with the real production App ID.
+ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511
