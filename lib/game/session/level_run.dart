@@ -121,11 +121,14 @@ class LevelRun {
   /// happened. Null when it can't be proven; the attempt still resumes, but
   /// a win can't be verified by the server.
   String? proofFor(Level level) {
-    bool reaches(String p) => SolutionProof.replay(level, p)?.toLayout().join('|') == layout.join('|');
+    bool reaches(String p) =>
+        SolutionProof.replay(level, p)?.toLayout().join('|') ==
+        layout.join('|');
     if (proof != null) return reaches(proof!) ? proof : null;
     if (extraBottlesAdded > 1) return null;
     // An extra bottle commutes with the moves around it, so it can lead.
-    final rebuilt = '${extraBottlesAdded == 1 ? SolutionProof.extraBottle : ''}'
+    final rebuilt =
+        '${extraBottlesAdded == 1 ? SolutionProof.extraBottle : ''}'
         '${history.map((m) => SolutionProof.move(m.from, m.to)).join()}';
     return reaches(rebuilt) ? rebuilt : null;
   }
@@ -137,11 +140,19 @@ class LevelRun {
       final start = level.createState();
       final state = GameState.parse(layout, capacity: level.capacity);
       if (extraBottlesAdded < 0 || extraBottlesAdded > 1) return false;
-      if (state.bottleCount != start.bottleCount + extraBottlesAdded) return false;
+      if (state.bottleCount != start.bottleCount + extraBottlesAdded) {
+        return false;
+      }
       if (state.bottles.any((b) => b.length > level.capacity)) return false;
-      String balls(GameState s) => (s.bottles.expand((b) => b).map((t) => t.code).toList()..sort()).join();
+      String balls(GameState s) =>
+          (s.bottles.expand((b) => b).map((t) => t.code).toList()..sort())
+              .join();
       if (balls(state) != balls(start)) return false;
-      if (history.any((m) => m.from >= state.bottleCount || m.to >= state.bottleCount)) return false;
+      if (history.any(
+        (m) => m.from >= state.bottleCount || m.to >= state.bottleCount,
+      )) {
+        return false;
+      }
       if (moveCount < 0 || state.isSolved) return false;
       if (levelSig != null) return levelSig == signatureOf(level.layout);
       // Older save without a signature: accept only if undoing its history
@@ -151,7 +162,10 @@ class LevelRun {
         if (back.isEmpty(m.to)) return false;
         back = back.transferUnchecked(m.to, m.from);
       }
-      final expected = [...level.layout, for (var i = 0; i < extraBottlesAdded; i++) ''];
+      final expected = [
+        ...level.layout,
+        for (var i = 0; i < extraBottlesAdded; i++) '',
+      ];
       return back.toLayout().join('|') == expected.join('|');
     } catch (_) {
       return false;
@@ -162,7 +176,12 @@ class LevelRun {
     'status': status.name,
     'reason': failReason?.name,
     'layout': layout,
-    'history': [for (final m in history) [m.from, m.to]],
+    // Firestore does not allow an array to contain another array.  The old
+    // local-save shape used `[from, to]` entries, so encode cloud/local
+    // snapshots as maps while keeping the reader backward compatible below.
+    'history': [
+      for (final m in history) {'from': m.from, 'to': m.to},
+    ],
     'moves': moveCount,
     'extra': extraBottlesAdded,
     if (failId != null) 'failId': failId,
@@ -184,7 +203,12 @@ class LevelRun {
         layout: [for (final b in json['layout'] as List) b as String],
         history: [
           for (final m in json['history'] as List)
-            Move((m as List)[0] as int, m[1] as int),
+            if (m is Map)
+              Move((m['from'] as num).toInt(), (m['to'] as num).toInt())
+            else
+              // Legacy local saves used nested [from, to] arrays.  They are
+              // still accepted on read, but are never emitted again.
+              Move((m as List)[0] as int, m[1] as int),
         ],
         moveCount: (json['moves'] as num).toInt(),
         extraBottlesAdded: (json['extra'] as num).toInt(),
