@@ -268,6 +268,23 @@ void main() {
     expect(project, contains('com.ballsortparty.ballSortParty.test'));
   });
 
+  test('Xcode production guard requires the embedded PROD Firebase plist', () {
+    final project = File('ios/Runner.xcodeproj/project.pbxproj')
+        .readAsStringSync();
+    expect(project, contains('Production archive must embed the PROD'));
+    expect(project, contains('ball-sort-party-prod'));
+  });
+
+  test('release script verifies a store build without uploading it', () {
+    final script = File('tool/build_ios_release.sh').readAsStringSync();
+    expect(script, contains('ADS_DISABLED=0'));
+    expect(script, contains('ca-app-pub-3940256099942544*'));
+    expect(script, contains('Apple Distribution: '));
+    expect(script, isNot(contains('altool')));
+    expect(script, isNot(contains('upload-app')));
+    expect(script, contains('<key>destination</key><string>export</string>'));
+  });
+
   test('production dart-defines select every supplied unit separately', () {
     const appEnv = String.fromEnvironment('APP_ENV');
     if (appEnv != 'prod') return;
