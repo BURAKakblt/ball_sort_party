@@ -37,6 +37,15 @@ test('owner can create and read own progress', async () => {
   await assertSucceeds(getDoc(progressDoc('alice')));
 });
 
+test('owner can sync a valid abandoned-run tombstone', async () => {
+  await assertSucceeds(
+    setDoc(progressDoc('alice'), progress({ runDeletes: { 1: 123 } })),
+  );
+  await assertFails(
+    setDoc(progressDoc('alice'), progress({ runDeletes: { 51: 123 } })),
+  );
+});
+
 test('nobody can read or write someone else\'s progress', async () => {
   await assertSucceeds(setDoc(progressDoc('alice'), progress()));
   await assertFails(getDoc(progressDoc('bob', 'alice')));

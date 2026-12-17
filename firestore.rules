@@ -30,12 +30,14 @@ service cloud.firestore {
 
     function validProgress(d) {
       return d.keys().hasOnly(['schema', 'unlockedLevel', 'levels', 'runs',
-                               'updatedAtMs', 'deviceId', 'serverUpdatedAt'])
+                               'runDeletes', 'updatedAtMs', 'deviceId', 'serverUpdatedAt'])
         && d.keys().hasAll(['schema', 'unlockedLevel', 'levels', 'runs', 'serverUpdatedAt'])
         && d.schema == 1
         && d.unlockedLevel is int && d.unlockedLevel >= 1 && d.unlockedLevel <= 51
         && d.levels is map && d.levels.keys().hasOnly(levelIds())
         && d.runs is map && d.runs.keys().hasOnly(levelIds())
+        && (!('runDeletes' in d) ||
+            (d.runDeletes is map && d.runDeletes.keys().hasOnly(levelIds())))
         && (!('updatedAtMs' in d) || d.updatedAtMs is int)
         && (!('deviceId' in d) || (d.deviceId is string && d.deviceId.size() <= 64))
         && d.serverUpdatedAt == request.time;
