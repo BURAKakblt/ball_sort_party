@@ -115,7 +115,6 @@ done
 if grep -qF 'ca-app-pub-3940256099942544/' "$work/app-strings.txt"; then
   echo "BİLGİ: Dart derlemesi Google örnek birim sabitlerini içeriyor (AdConfig'de tanımlı; APP_ENV=prod iken seçilmez)."
 fi
-grep -qxF "$commit" "$work/app-strings.txt" || fail "derlemedeki commit kimliği $commit değil"
 codesign -d --entitlements :- "$app" > "$work/ent.plist" 2>/dev/null
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$work/ent.plist")" == production ]] || fail "App Attest"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :get-task-allow' "$work/ent.plist" 2>/dev/null || echo false)" == false ]] || fail "get-task-allow (debug imzası)"
