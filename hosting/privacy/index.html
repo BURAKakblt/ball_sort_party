@@ -3,9 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="robots" content="noindex">
-    <meta name="description" content="Ball Sort Party gizlilik politikası taslağı.">
-    <title>Gizlilik Politikası Taslağı · Ball Sort Party</title>
+    <meta name="description" content="Ball Sort Party gizlilik politikası.">
+    <title>Gizlilik Politikası · Ball Sort Party</title>
     <style>
       :root { color-scheme: dark; --ink:#f8f7ff; --muted:#c9c8da; --bg:#151a36; --card:rgba(255,255,255,.08); --accent:#ffd66e; }
       * { box-sizing:border-box; } body { margin:0; color:var(--ink); background:linear-gradient(145deg,#151a36,#35214d 65%,#702f68); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.65; }
@@ -20,20 +19,21 @@
     <main>
       <nav><a href="/">Ball Sort Party</a><span><a href="/support">Destek</a></span></nav>
       <h1>Gizlilik Politikası</h1>
-      <p>Ball Sort Party için hazırlanmış bu metin, uygulamanın mevcut teknik davranışını açıklar. Veri sorumlusu adı ve otomatik bulut hesap silme akışının PROD doğrulaması tamamlanmadan bu belge mağaza politikası olarak tamamlanmış sayılmaz.</p>
-      <div class="notice"><strong>Yayın öncesi eksik:</strong> Veri sorumlusu adı ve otomatik bulut hesap silme akışının PROD doğrulaması henüz tamamlanmadı. Veri silme talepleri için <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> adresini kullanabilirsiniz.</div>
+      <p><strong>Son güncelleme: 17 Aralık 2026</strong></p>
+      <p>Bu politika, Ball Sort Party uygulamasının mevcut teknik veri işleme davranışını açıklar. Uygulamanın geliştiricisi Burak Akbulut’tur. Sorularınız ve veri talepleriniz için <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> adresine ulaşabilirsiniz.</p>
+      <div class="notice"><strong>Önemli:</strong> Uygulama içindeki iki aşamalı hesap silme akışı izole bir test hesabında doğrulanmıştır. Sunucuya ait ekonomi, satın alma veya denetim belgeleri varsa bunlar istemci tarafından silinmez; böyle bir durumda destek adresi üzerinden talep alınır.</div>
 
       <section class="card"><h2>1. Hangi veriler işlenir?</h2>
         <ul>
           <li><strong>Yerel oyun kaydı:</strong> Bölüm açma durumu, yıldızlar, tamamlanma zamanları, devam eden oturumlar, can, altın, güçlendiriciler, günlük/hediye ve reklam limitleri ile ses, titreşim ve hareket ayarları cihazdaki uygulama depolamasında tutulur.</li>
-          <li><strong>Firebase Anonymous Authentication:</strong> Bulut senkronizasyonu açık olduğunda uygulama, kişisel profil adı veya e-posta istemeden anonim bir Firebase kullanıcı kimliği oluşturur. Bu kimlik ilerleme belgesini doğru oyuncuya bağlamak için kullanılır.</li>
+          <li><strong>Firebase Anonymous Authentication:</strong> Bulut senkronizasyonu açık olduğunda uygulama, ad, e-posta veya telefon istemeden anonim bir Firebase kullanıcı kimliği oluşturur. Bu kimlik ilerleme belgesini doğru oyuncuya bağlamak için kullanılır.</li>
           <li><strong>Firestore ilerlemesi:</strong> Kullanıcının açtığı bölüm, yıldız kayıtları, bölüm yerleşim imzaları, tamamlanma zamanları, devam eden oyun oturumları, terk edilen oturumlar için tombstone zamanları, güncelleme zamanı ve kuruluma ait rastgele cihaz kimliği senkronize edilebilir. Can, altın, satın alma ve reklam ödülü bakiyesi bu belgeye yazılmaz.</li>
-          <li><strong>App Check:</strong> Firebase isteklerini gerçek uygulama kurulumundan ayırmak için platform attestation/App Attest (uygun cihazlarda DeviceCheck fallback) belirteçleri kullanılır. Bu belirteç değeri oyun kaydına yazılmaz.</li>
+          <li><strong>App Check:</strong> Firebase isteklerini gerçek uygulama kurulumundan ayırmak için platform attestation/App Attest (uygun cihazlarda DeviceCheck fallback) belirteçleri kullanılır. Bu belirteç değeri oyun kaydına yazılmaz ve uygulama ekranında gösterilmez.</li>
         </ul>
       </section>
 
       <section class="card"><h2>2. Reklamlar ve izinler</h2>
-        <p>Uygulama ana menüde banner, ayrıca kullanıcının açıkça başlattığı ödüllü reklamlar kullanır. Google Mobile Ads SDK reklam isteği yapmadan önce Google UMP rıza akışının kararını bekler. iOS’ta ATT izni UMP akışından sonra ve yalnızca SDK reklam isteğine izin veriyorsa istenir. İzin verilmemesi kişiselleştirilmiş reklam izni varsayımı olarak yorumlanmaz.</p>
+        <p>Uygulama ana menüde banner, ayrıca kullanıcının açıkça başlattığı ödüllü reklamlar kullanır. Google Mobile Ads SDK reklam isteği yapmadan önce Google UMP rıza akışının kararını bekler. iOS’ta ATT izni UMP akışından sonra ve yalnızca SDK reklam isteğine izin veriyorsa istenir. İzin verilmemesi kişiselleştirilmiş reklam izni varsayımı olarak yorumlanmaz. Reklamlar teknik beta veya çevrimdışı durumda kapalı olabilir.</p>
         <p>Google Mobile Ads, kendi hizmetini sunmak ve ölçmek için cihaz, ağ, reklam etkileşimi ve tanı bilgileri gibi teknik verileri işleyebilir. Bu işleme, seçilen rıza durumuna ve Google’ın kendi politikalarına tabidir. Ayrıntılar: <a href="https://policies.google.com/privacy">Google Gizlilik Politikası</a> ve <a href="https://support.google.com/admob/answer/6128543">AdMob ve kullanıcı verileri</a>.</p>
       </section>
 
@@ -44,21 +44,21 @@
           <li>Apple App Tracking Transparency: iOS reklam izni isteğinin sistem üzerinden yönetilmesi.</li>
           <li>Connectivity, SharedPreferences, audioplayers ve Flame: ağ durumunu uygulama içinde kontrol etmek, yerel kayıt ve oyunun çalışması. Uygulama bu paketlerden ayrı bir reklam profili oluşturmaz.</li>
         </ul>
-        <p>Kaynak denetiminde Firebase Analytics paketi veya Analytics olay çağrısı bulunmamıştır. Cloud Functions ekonomi kodu kaynakta bulunsa da mevcut uygulama başlangıcında bağlanmamaktadır.</p>
+        <p>Kaynak denetiminde Firebase Analytics paketi veya Analytics olay çağrısı bulunmamıştır. Cloud Functions ekonomi kodu kaynakta gelecekte kullanılmak üzere bulunsa da mevcut uygulama başlangıcında bağlanmamaktadır.</p>
       </section>
 
       <section class="card"><h2>4. Amaç, paylaşım ve saklama</h2>
-        <p>Veriler oyunu çalıştırmak, ilerlemeyi aynı anonim hesapta senkronize etmek, Firebase isteklerini korumak ve izin verilmiş reklamları sunmak amacıyla işlenir. Uygulama tarafından kişisel profil, kişi listesi, konum, fotoğraf, ödeme bilgisi veya serbest metin toplanmaz. Uygulama verileri satmaz; Firebase ve Google, kendi hizmet şartları ve gizlilik politikaları kapsamında bağımsız hizmet sağlayıcılar olarak verileri işleyebilir.</p>
-        <p>Yerel kayıtlar kullanıcı uygulamayı kaldırana veya Ayarlar’daki “İlerlemeyi sıfırla” işlemini seçene kadar cihazda kalır. Anonim Firebase ilerlemesi için özel bir otomatik silme süresi tanımlanmamıştır; otomatik silme akışı PROD’da doğrulanana kadar silme talepleri <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> üzerinden alınır. Reklam hizmetlerinin saklama süreleri Google’ın politikalarına tabidir.</p>
+        <p>Veriler oyunu çalıştırmak, ilerlemeyi aynı anonim hesapta senkronize etmek, Firebase isteklerini korumak ve izin verilmiş reklamları sunmak amacıyla işlenir. Uygulama tarafından profil adı, kişi listesi, konum, fotoğraf, ödeme bilgisi veya serbest metin toplanmaz. Firebase ve Google, kendi hizmet şartları ve gizlilik politikaları kapsamında hizmetlerini sunmak için teknik verileri işleyebilir.</p>
+        <p>Belirli bir otomatik saklama süresi taahhüt etmiyoruz. Yerel kayıtlar kullanıcı sıfırlayana, hesap/veri silme akışını başarıyla tamamlayana veya uygulamayı kaldırana kadar cihazda kalabilir. Anonim Firestore ilerlemesi, başarılı hesap silme işleminde uygulamanın sahip olduğu ilerleme belgeleri silinene kadar tutulabilir. Firebase ve Google’ın hizmet günlükleri ile yedekleri kendi politikalarındaki sürelere tabidir; bu politika bu süreler için rakam uydurmaz.</p>
       </section>
 
       <section class="card"><h2>5. Kullanıcı seçenekleri ve veri silme</h2>
         <p>Reklam gizlilik seçenekleri, UMP gerekli gördüğünde uygulamanın Ayarlar ekranından yeniden açılabilir. iOS ATT seçimi cihazın sistem ayarlarından yönetilir. Yerel ilerleme Ayarlar’daki sıfırlama işlemiyle silinebilir; bu işlem buluttaki anonim Firestore belgesini silmez.</p>
-        <p>Uygulama kodunda iki aşamalı “Hesabımı ve Verilerimi Sil” akışı hazırlanmıştır; ancak PROD Rules dağıtımı ve gerçek cihaz doğrulaması tamamlanana kadar bu özellik yayınlanmış, otomatik bir silme hizmeti olarak garanti edilmez. Sunucuya ait ekonomi veya satın alma belgeleri bulunursa istemci bunları silemez. Hesap veya veri silme talebiniz için <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> adresine yazın.</p>
+        <p>Ayarlar ekranındaki iki aşamalı “Hesabımı ve Verilerimi Sil” akışı, önce uygulamanın sahip olduğu ilerleme belgelerini sunucuya onaylatarak siler; ardından anonim Firebase hesabını ve yerel kaydı temizler. Bu akış izole bir test hesabında başarıyla doğrulanmıştır. Ağ kesintisi, yetki hatası veya sunucuya ait ekonomi/satın alma/denetim belgeleri bulunduğunda uygulama işlemi tamamlanmış gibi göstermez. Böyle bir durumda hesabınızın ve verilerinizin silinmesi için <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> adresine yazın. “İlerlemeyi sıfırla” seçeneği yalnızca yerel kaydı etkiler ve bulut hesabını silmez.</p>
       </section>
 
       <section class="card"><h2>6. Apple kaynakları</h2><p>Apple’ın gizlilik açıklaması için <a href="https://www.apple.com/legal/privacy/">Apple Gizlilik Politikası</a>, ATT hakkında teknik bilgi için <a href="https://developer.apple.com/documentation/apptrackingtransparency">AppTrackingTransparency dokümantasyonu</a> kullanılabilir.</p></section>
-      <footer>Taslak sürüm · 17 Aralık 2026 · <a href="/support">Destek ve veri silme bilgisi</a></footer>
+      <footer>Ball Sort Party · Burak Akbulut · <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> · <a href="/support">Destek ve veri silme bilgisi</a></footer>
     </main>
   </body>
 </html>

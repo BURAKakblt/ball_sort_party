@@ -14,6 +14,8 @@ Bu tablo, kaynak kodu denetimine dayanır. Mağaza gönderiminden önce kullanı
 
 ## Saklama ve silme notu
 
-- Yerel kayıtlar uygulama kaldırılana veya kullanıcı “İlerlemeyi sıfırla”yı seçene kadar cihazda kalır.
-- Firestore ilerlemesi için uygulama içi hesap/bulut silme akışı henüz yoktur; gerçek destek adresi ve doğrulanmış silme prosedürü App Store yayını öncesi eklenmelidir.
-- Bu tablo hukuki danışmanlık değildir; son App Store Connect beyanı gerçek hesap ayarları ve SDK üretici dokümanlarıyla doğrulanmalıdır.
+- Yerel can, altın, oyun oturumu ve ayar kayıtları cihazda tutulur; kullanıcı sıfırlayana, hesabı başarıyla silene veya uygulamayı kaldırana kadar kalabilir.
+- Uygulama içindeki iki aşamalı hesap silme akışı, uygulamanın sahip olduğu Firestore ilerleme belgelerini ve anonim Firebase hesabını siler; ardından yerel kayıt temizlenir. İzole test hesabında bu sıra doğrulanmıştır.
+- Sunucuya ait ekonomi, satın alma veya denetim/audit belgeleri istemci tarafından silinmez. Böyle bir veri varsa destek üzerinden talep gerekir.
+- Firebase ve Google hizmet günlükleri ile yedekleri için doğrulanmamış saklama süresi verilmez; sağlayıcı politikaları ayrıca incelenmelidir.
+- Bu tablo hukuki danışmanlık değildir; son App Store Connect beyanı gerçek hesap ayarları, SDK üretici beyanları ve ilgili hukuk danışmanlığıyla doğrulanmalıdır. Bireysel geliştiricinin adres/vergi gibi ek hukuki bilgilerinin hangi mağaza alanlarında zorunlu olduğu ayrıca kontrol edilmelidir.

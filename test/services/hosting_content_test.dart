@@ -29,8 +29,11 @@ void main() {
     expect(privacy, contains('Apple Gizlilik Politikası'));
     expect(support, contains('Resmî destek'));
     expect(
-      support,
-      contains('otomatik silme tamamlanmış bir hizmet gibi gösterilmez'),
+      privacy,
+      contains('izole bir test hesabında başarıyla doğrulanmıştır'),
     );
+    expect(support, contains('izole bir test hesabında doğrulanmıştır'));
+    expect(home, isNot(contains('Gizlilik politikası yakında')));
+    expect(home, isNot(contains('henüz yayınlanmadı')));
   });
 }

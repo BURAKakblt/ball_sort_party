@@ -103,14 +103,21 @@ class AdConfig {
 
 enum AdEnvironment { development, production, unconfigured }
 
-/// Links are deliberately nullable: an absent production URL is represented
-/// as unavailable in the UI, never as a made-up destination.
+/// The published URLs are the safe defaults for release/settings builds.
+/// Build-time defines may override them for a branded deployment, but an
+/// omitted define must not leave a published App Store build with dead links.
 class PublicLinks {
   const PublicLinks._({this.privacyPolicy, this.support});
 
   factory PublicLinks.fromEnvironment() {
-    const privacy = String.fromEnvironment('PRIVACY_POLICY_URL');
-    const support = String.fromEnvironment('SUPPORT_URL');
+    const privacy = String.fromEnvironment(
+      'PRIVACY_POLICY_URL',
+      defaultValue: 'https://ball-sort-party-prod.web.app/privacy',
+    );
+    const support = String.fromEnvironment(
+      'SUPPORT_URL',
+      defaultValue: 'https://ball-sort-party-prod.web.app/support',
+    );
     return PublicLinks._(
       privacyPolicy: privacy.isEmpty ? null : privacy,
       support: support.isEmpty ? null : support,

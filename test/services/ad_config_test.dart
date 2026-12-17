@@ -14,6 +14,18 @@ void main() {
     expect(plist, contains('<string>tr</string>'));
   });
 
+  test(
+    'published privacy and support URLs are available without dart-defines',
+    () {
+      final links = PublicLinks.fromEnvironment();
+      expect(
+        links.privacyPolicy,
+        'https://ball-sort-party-prod.web.app/privacy',
+      );
+      expect(links.support, 'https://ball-sort-party-prod.web.app/support');
+    },
+  );
+
   test('iOS technical beta has a valid non-placeholder AdMob App ID', () {
     final releaseConfig = File('ios/Flutter/Release.xcconfig')
         .readAsStringSync();
