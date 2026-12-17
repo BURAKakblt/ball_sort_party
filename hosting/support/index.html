@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta name="description" content="Ball Sort Party destek ve veri silme bilgileri taslağı.">
+    <title>Destek · Ball Sort Party</title>
+    <style>
+      :root { color-scheme:dark; --ink:#f8f7ff; --muted:#c9c8da; --card:rgba(255,255,255,.08); --bg:#151a36; --accent:#ffd66e; }
+      * { box-sizing:border-box; } body { margin:0; color:var(--ink); background:linear-gradient(145deg,#151a36,#35214d 65%,#702f68); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.65; }
+      main { width:min(100% - 32px, 820px); margin:auto; padding:28px 0 54px; } a { color:var(--accent); }
+      nav { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; } nav a { color:var(--muted); text-decoration:none; font-size:.9rem; }
+      h1 { margin:68px 0 8px; line-height:1.1; font-size:clamp(2rem,7vw,3.6rem); letter-spacing:-.04em; } h2 { margin:0 0 8px; font-size:1.3rem; }
+      p, li { color:var(--muted); } .notice { margin:22px 0; padding:16px 18px; border:1px solid rgba(255,214,110,.5); border-radius:14px; background:rgba(255,214,110,.1); color:var(--ink); }
+      .card { margin-top:18px; padding:22px; border:1px solid rgba(255,255,255,.14); border-radius:20px; background:var(--card); } footer { margin-top:34px; color:var(--muted); font-size:.85rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="/">Ball Sort Party</a><a href="/privacy">Gizlilik politikası</a></nav>
+      <h1>Destek</h1>
+      <div class="notice"><strong>Destek kanalı henüz hazır değil.</strong> Gerçek destek e-postası veya iletişim adresi verilmeden kullanıcıları sahte bir adrese yönlendirmemek için bu sayfa yayın öncesi taslak olarak tutuluyor.</div>
+      <section class="card"><h2>Yayın öncesi yapılacaklar</h2><ul><li>Gerçek destek iletişim adresi ve sorumlu işletme bilgisi eklenmeli.</li><li>Anonim Firebase hesabı ve Firestore ilerlemesi için doğrulanmış veri silme talep süreci oluşturulmalı.</li><li>Bu bilgiler doğrulandıktan sonra sayfa Hosting’de yayınlanmalı ve App Store Connect destek/gizlilik URL’leri olarak kullanılmalı.</li></ul></section>
+      <section class="card"><h2>Mevcut veri silme davranışı</h2><p>Uygulama Ayarlar ekranındaki “İlerlemeyi sıfırla” seçeneği yalnızca cihazdaki yerel oyun kaydını siler. Anonim Firebase hesabını veya Firestore ilerleme belgesini silmez. Kodda kullanıcı tarafından başlatılan bulut hesap silme akışı bulunmadığı için tamamlanmış bir silme hizmeti varmış gibi gösterilmemelidir.</p></section>
+      <section class="card"><h2>Gizlilik</h2><p>Uygulamanın gerçek veri akışı <a href="/privacy">gizlilik politikası taslağında</a> açıklanmıştır. Taslak, gerçek iletişim ve silme kanalı eklenene kadar mağaza yayını için yeterli değildir.</p></section>
+      <footer>Taslak sürüm · 17 Aralık 2026</footer>
+    </main>
+  </body>
+</html>

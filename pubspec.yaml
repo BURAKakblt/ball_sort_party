@@ -46,6 +46,7 @@ dependencies:
   google_mobile_ads: ^9.3.0
   connectivity_plus: ^7.0.0
   app_tracking_transparency: ^2.0.6
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:

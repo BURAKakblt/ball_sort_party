@@ -28,6 +28,10 @@
       main { width: min(100% - 32px, 960px); margin: 0 auto; padding: 28px 0 48px; }
       nav { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
       .brand { font-weight: 800; letter-spacing: .03em; }
+      nav { flex-wrap: wrap; }
+      .nav-links { display: flex; gap: 14px; align-items: center; }
+      .nav-links a { color: var(--muted); font-size: .86rem; text-decoration: none; }
+      .nav-links a:hover { color: var(--ink); }
       .pill { color: var(--muted); font-size: .86rem; }
       .hero { display: grid; grid-template-columns: 1.15fr .85fr; gap: 36px; align-items: center; padding: 92px 0 72px; }
       h1 { max-width: 680px; margin: 0 0 20px; font-size: clamp(2.5rem, 8vw, 5.5rem); line-height: .98; letter-spacing: -.05em; }
@@ -50,7 +54,10 @@
   </head>
   <body>
     <main>
-      <nav><div class="brand">BALL SORT PARTY</div><div class="pill">Ücretsiz · Reklam destekli</div></nav>
+      <nav>
+        <div class="brand">BALL SORT PARTY</div>
+        <div class="nav-links"><a href="/privacy">Gizlilik</a><a href="/support">Destek</a><div class="pill">Ücretsiz · Reklam destekli</div></div>
+      </nav>
       <div class="hero">
         <div class="intro">
           <h1>Renkleri sırala, <span>rahatla.</span></h1>

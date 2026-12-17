@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../home/main_shell.dart';
 import '../../economy/economy_service.dart';
@@ -10,6 +11,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/backgrounds.dart';
 import '../../core/widgets/game_button.dart';
 import '../../core/widgets/game_dialog.dart';
+import '../../services/ad_config.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -34,6 +36,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppScope.of(context);
     final missing = AppScope.audioOf(context).missingAssets;
+    final links = PublicLinks.fromEnvironment();
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
@@ -143,10 +146,16 @@ class SettingsScreen extends StatelessWidget {
                       trailing: Text('Türkçe', style: AppText.body),
                     ),
                     _Divider(),
-                    _InfoRow(
+                    _PublicLinkRow(
                       icon: Icons.privacy_tip_rounded,
                       label: 'Gizlilik Politikası',
-                      trailing: SoonBadge(),
+                      url: links.privacyPolicy,
+                    ),
+                    _Divider(),
+                    _PublicLinkRow(
+                      icon: Icons.support_agent_rounded,
+                      label: 'Destek',
+                      url: links.support,
                     ),
                     _Divider(),
                     _PrivacyOptionsRow(),
@@ -332,6 +341,39 @@ class _InfoRow extends StatelessWidget {
           trailing,
         ],
       ),
+    );
+  }
+}
+
+/// Public URLs are supplied at build time; an absent URL stays visibly
+/// unavailable instead of sending players to a made-up destination.
+class _PublicLinkRow extends StatelessWidget {
+  const _PublicLinkRow({
+    required this.icon,
+    required this.label,
+    required this.url,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? url;
+
+  Future<void> _open() async {
+    final value = url;
+    if (value == null) return;
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _InfoRow(
+      icon: icon,
+      label: label,
+      trailing: url == null
+          ? const SoonBadge(text: 'YAPILANDIRILMADI')
+          : TextButton(onPressed: _open, child: const Text('AÇ')),
     );
   }
 }

@@ -19,3 +19,6 @@ ADMOB_BANNER_UNIT_ID=ca-app-pub-6834002812730182/4682475170
 ADMOB_REWARDED_COINS_UNIT_ID=ca-app-pub-6834002812730182/1238054181
 ADMOB_REWARDED_LIFE_UNIT_ID=ca-app-pub-6834002812730182/7230736565
 ADMOB_REWARDED_RESCUE_UNIT_ID=ca-app-pub-6834002812730182/6925495130
+// Pass the verified public pages as dart-defines for the same archive:
+// --dart-define=PRIVACY_POLICY_URL=https://ball-sort-party-prod.web.app/privacy
+// --dart-define=SUPPORT_URL=https://ball-sort-party-prod.web.app/support

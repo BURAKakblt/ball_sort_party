@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta name="description" content="Ball Sort Party gizlilik politikası taslağı.">
+    <title>Gizlilik Politikası Taslağı · Ball Sort Party</title>
+    <style>
+      :root { color-scheme: dark; --ink:#f8f7ff; --muted:#c9c8da; --bg:#151a36; --card:rgba(255,255,255,.08); --accent:#ffd66e; }
+      * { box-sizing:border-box; } body { margin:0; color:var(--ink); background:linear-gradient(145deg,#151a36,#35214d 65%,#702f68); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.65; }
+      main { width:min(100% - 32px, 820px); margin:auto; padding:28px 0 54px; }
+      a { color:var(--accent); } nav { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; } nav a { color:var(--muted); text-decoration:none; font-size:.9rem; }
+      h1 { margin:68px 0 8px; line-height:1.1; font-size:clamp(2rem,7vw,3.6rem); letter-spacing:-.04em; } h2 { margin:30px 0 6px; font-size:1.3rem; }
+      p, li { color:var(--muted); } .notice { margin:22px 0; padding:16px 18px; border:1px solid rgba(255,214,110,.5); border-radius:14px; background:rgba(255,214,110,.1); color:var(--ink); }
+      .card { margin-top:20px; padding:22px; border:1px solid rgba(255,255,255,.14); border-radius:20px; background:var(--card); } footer { margin-top:34px; color:var(--muted); font-size:.85rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="/">Ball Sort Party</a><span><a href="/support">Destek</a></span></nav>
+      <h1>Gizlilik Politikası</h1>
+      <p>Ball Sort Party için hazırlanmış bu metin, uygulamanın mevcut teknik davranışını açıklar. Son yayın öncesinde veri sorumlusu adı, gerçek iletişim adresi ve bulut hesabı silme kanalı eklenmeden bu belge mağaza politikası olarak tamamlanmış sayılmaz.</p>
+      <div class="notice"><strong>Yayın öncesi eksik:</strong> Gerçek destek/veri silme iletişim adresi henüz belirlenmedi. Bu nedenle bu taslak henüz Hosting’de yayınlanmayacaktır.</div>
+
+      <section class="card"><h2>1. Hangi veriler işlenir?</h2>
+        <ul>
+          <li><strong>Yerel oyun kaydı:</strong> Bölüm açma durumu, yıldızlar, tamamlanma zamanları, devam eden oturumlar, can, altın, güçlendiriciler, günlük/hediye ve reklam limitleri ile ses, titreşim ve hareket ayarları cihazdaki uygulama depolamasında tutulur.</li>
+          <li><strong>Firebase Anonymous Authentication:</strong> Bulut senkronizasyonu açık olduğunda uygulama, kişisel profil adı veya e-posta istemeden anonim bir Firebase kullanıcı kimliği oluşturur. Bu kimlik ilerleme belgesini doğru oyuncuya bağlamak için kullanılır.</li>
+          <li><strong>Firestore ilerlemesi:</strong> Kullanıcının açtığı bölüm, yıldız kayıtları, bölüm yerleşim imzaları, tamamlanma zamanları, devam eden oyun oturumları, terk edilen oturumlar için tombstone zamanları, güncelleme zamanı ve kuruluma ait rastgele cihaz kimliği senkronize edilebilir. Can, altın, satın alma ve reklam ödülü bakiyesi bu belgeye yazılmaz.</li>
+          <li><strong>App Check:</strong> Firebase isteklerini gerçek uygulama kurulumundan ayırmak için platform attestation/App Attest (uygun cihazlarda DeviceCheck fallback) belirteçleri kullanılır. Bu belirteç değeri oyun kaydına yazılmaz.</li>
+        </ul>
+      </section>
+
+      <section class="card"><h2>2. Reklamlar ve izinler</h2>
+        <p>Uygulama ana menüde banner, ayrıca kullanıcının açıkça başlattığı ödüllü reklamlar kullanır. Google Mobile Ads SDK reklam isteği yapmadan önce Google UMP rıza akışının kararını bekler. iOS’ta ATT izni UMP akışından sonra ve yalnızca SDK reklam isteğine izin veriyorsa istenir. İzin verilmemesi kişiselleştirilmiş reklam izni varsayımı olarak yorumlanmaz.</p>
+        <p>Google Mobile Ads, kendi hizmetini sunmak ve ölçmek için cihaz, ağ, reklam etkileşimi ve tanı bilgileri gibi teknik verileri işleyebilir. Bu işleme, seçilen rıza durumuna ve Google’ın kendi politikalarına tabidir. Ayrıntılar: <a href="https://policies.google.com/privacy">Google Gizlilik Politikası</a> ve <a href="https://support.google.com/admob/answer/6128543">AdMob ve kullanıcı verileri</a>.</p>
+      </section>
+
+      <section class="card"><h2>3. Kullanılan üçüncü taraflar</h2>
+        <ul>
+          <li>Firebase Core, Anonymous Authentication, Firestore ve App Check: kimlik, ilerleme senkronizasyonu ve uygulama bütünlüğü.</li>
+          <li>Google Mobile Ads ve UMP: reklam gösterimi, ödüllü reklam akışı ve rıza yönetimi.</li>
+          <li>Apple App Tracking Transparency: iOS reklam izni isteğinin sistem üzerinden yönetilmesi.</li>
+          <li>Connectivity, SharedPreferences, audioplayers ve Flame: ağ durumunu uygulama içinde kontrol etmek, yerel kayıt ve oyunun çalışması. Uygulama bu paketlerden ayrı bir reklam profili oluşturmaz.</li>
+        </ul>
+        <p>Kaynak denetiminde Firebase Analytics paketi veya Analytics olay çağrısı bulunmamıştır. Cloud Functions ekonomi kodu kaynakta bulunsa da mevcut uygulama başlangıcında bağlanmamaktadır.</p>
+      </section>
+
+      <section class="card"><h2>4. Amaç, paylaşım ve saklama</h2>
+        <p>Veriler oyunu çalıştırmak, ilerlemeyi aynı anonim hesapta senkronize etmek, Firebase isteklerini korumak ve izin verilmiş reklamları sunmak amacıyla işlenir. Uygulama tarafından kişisel profil, kişi listesi, konum, fotoğraf, ödeme bilgisi veya serbest metin toplanmaz. Uygulama verileri satmaz; Firebase ve Google, kendi hizmet şartları ve gizlilik politikaları kapsamında bağımsız hizmet sağlayıcılar olarak verileri işleyebilir.</p>
+        <p>Yerel kayıtlar kullanıcı uygulamayı kaldırana veya Ayarlar’daki “İlerlemeyi sıfırla” işlemini seçene kadar cihazda kalır. Anonim Firebase ilerlemesi için özel bir otomatik silme süresi tanımlanmamıştır; Firebase hesabı ve ilerleme belgesini kullanıcı adına silen bir uygulama akışı henüz yoktur. Reklam hizmetlerinin saklama süreleri Google’ın politikalarına tabidir.</p>
+      </section>
+
+      <section class="card"><h2>5. Kullanıcı seçenekleri ve veri silme</h2>
+        <p>Reklam gizlilik seçenekleri, UMP gerekli gördüğünde uygulamanın Ayarlar ekranından yeniden açılabilir. iOS ATT seçimi cihazın sistem ayarlarından yönetilir. Yerel ilerleme Ayarlar’daki sıfırlama işlemiyle silinebilir; bu işlem buluttaki anonim Firestore belgesini silmez.</p>
+        <p>Anonim Firebase hesabını ve Firestore ilerlemesini silen bir kullanıcı arayüzü veya doğrulanmış destek prosedürü mevcut değildir. Bu özellik ve gerçek veri silme iletişim kanalı, App Store yayını öncesi tamamlanmalıdır. Kullanıcıya şu anda yapılmayan bir silme işlemi vaat edilmez.</p>
+      </section>
+
+      <section class="card"><h2>6. Apple kaynakları</h2><p>Apple’ın gizlilik açıklaması için <a href="https://www.apple.com/legal/privacy/">Apple Gizlilik Politikası</a>, ATT hakkında teknik bilgi için <a href="https://developer.apple.com/documentation/apptrackingtransparency">AppTrackingTransparency dokümantasyonu</a> kullanılabilir.</p></section>
+      <footer>Taslak sürüm · 17 Aralık 2026 · <a href="/support">Destek ve veri silme bilgisi</a></footer>
+    </main>
+  </body>
+</html>
