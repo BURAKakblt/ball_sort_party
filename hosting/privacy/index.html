@@ -20,8 +20,8 @@
     <main>
       <nav><a href="/">Ball Sort Party</a><span><a href="/support">Destek</a></span></nav>
       <h1>Gizlilik Politikası</h1>
-      <p>Ball Sort Party için hazırlanmış bu metin, uygulamanın mevcut teknik davranışını açıklar. Son yayın öncesinde veri sorumlusu adı, gerçek iletişim adresi ve bulut hesabı silme kanalı eklenmeden bu belge mağaza politikası olarak tamamlanmış sayılmaz.</p>
-      <div class="notice"><strong>Yayın öncesi eksik:</strong> Gerçek destek/veri silme iletişim adresi henüz belirlenmedi. Bu nedenle bu taslak henüz Hosting’de yayınlanmayacaktır.</div>
+      <p>Ball Sort Party için hazırlanmış bu metin, uygulamanın mevcut teknik davranışını açıklar. Veri sorumlusu adı ve otomatik bulut hesap silme akışının PROD doğrulaması tamamlanmadan bu belge mağaza politikası olarak tamamlanmış sayılmaz.</p>
+      <div class="notice"><strong>Yayın öncesi eksik:</strong> Veri sorumlusu adı ve otomatik bulut hesap silme akışının PROD doğrulaması henüz tamamlanmadı. Veri silme talepleri için <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> adresini kullanabilirsiniz.</div>
 
       <section class="card"><h2>1. Hangi veriler işlenir?</h2>
         <ul>
@@ -49,12 +49,12 @@
 
       <section class="card"><h2>4. Amaç, paylaşım ve saklama</h2>
         <p>Veriler oyunu çalıştırmak, ilerlemeyi aynı anonim hesapta senkronize etmek, Firebase isteklerini korumak ve izin verilmiş reklamları sunmak amacıyla işlenir. Uygulama tarafından kişisel profil, kişi listesi, konum, fotoğraf, ödeme bilgisi veya serbest metin toplanmaz. Uygulama verileri satmaz; Firebase ve Google, kendi hizmet şartları ve gizlilik politikaları kapsamında bağımsız hizmet sağlayıcılar olarak verileri işleyebilir.</p>
-        <p>Yerel kayıtlar kullanıcı uygulamayı kaldırana veya Ayarlar’daki “İlerlemeyi sıfırla” işlemini seçene kadar cihazda kalır. Anonim Firebase ilerlemesi için özel bir otomatik silme süresi tanımlanmamıştır; Firebase hesabı ve ilerleme belgesini kullanıcı adına silen bir uygulama akışı henüz yoktur. Reklam hizmetlerinin saklama süreleri Google’ın politikalarına tabidir.</p>
+        <p>Yerel kayıtlar kullanıcı uygulamayı kaldırana veya Ayarlar’daki “İlerlemeyi sıfırla” işlemini seçene kadar cihazda kalır. Anonim Firebase ilerlemesi için özel bir otomatik silme süresi tanımlanmamıştır; otomatik silme akışı PROD’da doğrulanana kadar silme talepleri <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> üzerinden alınır. Reklam hizmetlerinin saklama süreleri Google’ın politikalarına tabidir.</p>
       </section>
 
       <section class="card"><h2>5. Kullanıcı seçenekleri ve veri silme</h2>
         <p>Reklam gizlilik seçenekleri, UMP gerekli gördüğünde uygulamanın Ayarlar ekranından yeniden açılabilir. iOS ATT seçimi cihazın sistem ayarlarından yönetilir. Yerel ilerleme Ayarlar’daki sıfırlama işlemiyle silinebilir; bu işlem buluttaki anonim Firestore belgesini silmez.</p>
-        <p>Uygulamada iki aşamalı “Hesabımı ve Verilerimi Sil” akışı hazırlanmıştır. Akış önce kendi ilerleme belgelerini sunucudan siler, sunucu onayını kontrol eder, ardından anonim Firebase hesabını siler ve yerel kaydı temizler. Sunucuya ait ekonomi veya satın alma belgeleri bulunursa istemci bunları silemez ve hesap silme işlemi destek kanalına yönlendirilmek üzere durur. Bu akışın PROD Rules sürümü yayınlanmadan önce gerçek cihazda doğrulanması gerekir.</p>
+        <p>Uygulama kodunda iki aşamalı “Hesabımı ve Verilerimi Sil” akışı hazırlanmıştır; ancak PROD Rules dağıtımı ve gerçek cihaz doğrulaması tamamlanana kadar bu özellik yayınlanmış, otomatik bir silme hizmeti olarak garanti edilmez. Sunucuya ait ekonomi veya satın alma belgeleri bulunursa istemci bunları silemez. Hesap veya veri silme talebiniz için <a href="mailto:ballsortparty.destek@gmail.com">ballsortparty.destek@gmail.com</a> adresine yazın.</p>
       </section>
 
       <section class="card"><h2>6. Apple kaynakları</h2><p>Apple’ın gizlilik açıklaması için <a href="https://www.apple.com/legal/privacy/">Apple Gizlilik Politikası</a>, ATT hakkında teknik bilgi için <a href="https://developer.apple.com/documentation/apptrackingtransparency">AppTrackingTransparency dokümantasyonu</a> kullanılabilir.</p></section>
