@@ -13,6 +13,7 @@ import '../../core/widgets/backgrounds.dart';
 import '../../core/widgets/game_button.dart';
 import '../../core/widgets/game_dialog.dart';
 import '../../services/ad_config.dart';
+import '../../debug/test_ad_diagnostics.dart';
 import '../../debug/test_firebase_info.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -172,6 +173,8 @@ class SettingsScreen extends StatelessWidget {
               if (BuildIdentity.isIsolatedTestApp) ...[
                 const SizedBox(height: 12),
                 const TestFirebaseInfoCard(),
+                const SizedBox(height: 12),
+                const TestAdDiagnosticsCard(),
               ],
               const SizedBox(height: 16),
               const _SectionLabel('OYUN'),

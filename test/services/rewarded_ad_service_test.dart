@@ -1,0 +1,122 @@
+import 'dart:async';
+
+import 'package:ball_sort_party/services/ad_config.dart';
+import 'package:ball_sort_party/services/ad_consent_service.dart';
+import 'package:ball_sort_party/services/rewarded_ad_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('rewardOutcome', () {
+    test('an ad open longer than 30 s still rewards on dismiss', () async {
+      // The old code gave up after 30 s and returned "not completed".
+      expect(
+        rewardedDismissSafetyTimeout,
+        greaterThan(const Duration(seconds: 30)),
+      );
+      final closed = Completer<bool>();
+      var earned = false;
+      final result = rewardOutcome(
+        closed.future,
+        () => earned,
+        safety: const Duration(milliseconds: 200),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      earned = true; // SDK earned-reward callback
+      await Future<void>.delayed(const Duration(milliseconds: 20)); // end card
+      closed.complete(earned);
+      expect(await result, isTrue);
+    });
+
+    test('closing early (no earned callback) never rewards', () async {
+      final closed = Completer<bool>();
+      final result = rewardOutcome(closed.future, () => false);
+      closed.complete(false);
+      expect(await result, isFalse);
+    });
+
+    test('a lost dismiss callback falls back to the SDK earned flag', () async {
+      const safety = Duration(milliseconds: 30);
+      expect(
+        await rewardOutcome(
+          Completer<bool>().future,
+          () => true,
+          safety: safety,
+        ),
+        isTrue,
+      );
+      expect(
+        await rewardOutcome(
+          Completer<bool>().future,
+          () => false,
+          safety: safety,
+        ),
+        isFalse,
+      );
+    });
+
+    test('a duplicated dismiss callback resolves once', () async {
+      final closed = Completer<bool>();
+      var resolutions = 0;
+      final f = rewardOutcome(
+        closed.future,
+        () => true,
+      ).then((_) => resolutions++);
+      if (!closed.isCompleted) closed.complete(true);
+      // Guarded like the SDK dismiss/failed-to-show callbacks.
+      if (!closed.isCompleted) closed.complete(true);
+      await f;
+      expect(resolutions, 1);
+    });
+  });
+
+  test('load retries back off from 15 s to a 5 minute cap', () {
+    expect(
+      [1, 2, 3, 4, 5, 6, 7, 20].map((n) => adLoadRetryDelay(n).inSeconds),
+      [15, 30, 60, 120, 240, 300, 300, 300],
+    );
+  });
+
+  test('a disabled config never starts the SDK or asks for consent', () async {
+    final consent = _CountingConsent();
+    final runtime = AdsRuntime(AdConfig.disabled, consent);
+    expect(await runtime.start(), isFalse);
+    expect(consent.initializeCalls, 0);
+    expect(runtime.diagnostics.adsDisabled, isTrue);
+    expect(runtime.diagnostics.initResult, contains('kapalı'));
+  });
+
+  test(
+    'a failed consent/SDK start is reported and retried, not cached',
+    () async {
+      final consent = _CountingConsent(throwOnInit: true);
+      final runtime = AdsRuntime(
+        AdConfig.resolve(
+          appEnv: 'dev',
+          adEnv: '',
+          adsDisabled: false,
+          releaseBuild: false,
+          isolatedTestApp: false,
+          ios: true,
+        ),
+        consent,
+      );
+      expect(await runtime.start(), isFalse);
+      expect(runtime.diagnostics.initResult, startsWith('hata'));
+      expect(await runtime.start(), isFalse);
+      expect(consent.initializeCalls, 2, reason: 'second attempt really ran');
+    },
+  );
+}
+
+class _CountingConsent extends AdConsentService {
+  _CountingConsent({this.throwOnInit = false});
+
+  final bool throwOnInit;
+  int initializeCalls = 0;
+
+  @override
+  Future<void> initialize() async {
+    initializeCalls++;
+    if (throwOnInit) throw StateError('UMP unavailable');
+  }
+}

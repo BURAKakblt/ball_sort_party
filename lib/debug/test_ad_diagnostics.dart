@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+
+import '../app.dart';
+import '../build_identity.dart';
+import '../core/theme/app_colors.dart';
+import '../core/theme/app_theme.dart';
+import '../core/widgets/backgrounds.dart';
+import '../services/rewarded_ad_service.dart';
+
+/// Ad pipeline diagnostics for the isolated physical-device test app. The
+/// call site is compile-time guarded by [BuildIdentity.isIsolatedTestApp].
+/// Shows configuration and SDK results only: no IDs, tokens or user data.
+class TestAdDiagnosticsCard extends StatelessWidget {
+  const TestAdDiagnosticsCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ads = AppScope.adsOf(context);
+    if (ads is! GoogleRewardedAdService) return const SizedBox.shrink();
+    final d = ads.runtime.diagnostics;
+    return ListenableBuilder(
+      listenable: Listenable.merge([d, ads]),
+      builder: (context, _) => GlassPanel(
+        highlight: AppColors.turquoise,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('TEST UYGULAMASI — REKLAM TANILAMA', style: AppText.label),
+            const SizedBox(height: 8),
+            _line('Build commit', BuildIdentity.sourceCommit),
+            _line('Reklam ortamı', d.environment),
+            _line('adsDisabled', '${d.adsDisabled}'),
+            _line('UMP hazır', _b(d.consentReady)),
+            _line('canRequestAds', _b(d.canRequestAds)),
+            _line('Gizlilik seçenekleri', _b(d.privacyOptionsRequired)),
+            _line('Mobile Ads init', d.initResult),
+            _line('Banner', d.banner?.toString()),
+            for (final placement in AdPlacement.values)
+              _line(
+                'Ödüllü ${placement.name}',
+                '${d.rewarded[placement.name] ?? 'yükleme yok'}'
+                    ' • hazır: ${ads.isReady(placement)}',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _b(bool? v) =>
+      v == null ? 'Bekleniyor' : (v ? 'evet' : 'hayır');
+
+  Widget _line(String label, String? value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 132,
+          child: Text(label, style: AppText.body.copyWith(fontSize: 12)),
+        ),
+        Expanded(
+          child: SelectableText(
+            value == null || value.isEmpty ? 'Bekleniyor' : value,
+            style: AppText.body.copyWith(fontSize: 12),
+          ),
+        ),
+      ],
+    ),
+  );
+}

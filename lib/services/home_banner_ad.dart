@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import 'ad_diagnostics.dart';
 import 'rewarded_ad_service.dart';
 
 /// A banner is created only in this widget, which is mounted solely by the
@@ -47,15 +48,28 @@ class _HomeBannerAdState extends State<HomeBannerAd> {
   }
 
   Future<void> _load() async {
-    if (_banner != null || _loading || !await widget.runtime.start()) return;
-    final network = await Connectivity().checkConnectivity();
-    final unitId = widget.runtime.config.bannerUnitId;
-    if (network.contains(ConnectivityResult.none) ||
-        unitId == null ||
-        !mounted) {
+    // Claim the slot before the first await: initState, a connectivity event
+    // and a consent change can all call this at once, and two in-flight loads
+    // would create two banners and leak the one that is not displayed.
+    if (_banner != null || _loading) return;
+    _loading = true;
+    final bool started;
+    final List<ConnectivityResult> network;
+    try {
+      started = await widget.runtime.start();
+      network = await Connectivity().checkConnectivity();
+    } catch (_) {
+      _loading = false;
       return;
     }
-    _loading = true;
+    final unitId = widget.runtime.config.bannerUnitId;
+    if (!started ||
+        network.contains(ConnectivityResult.none) ||
+        unitId == null ||
+        !mounted) {
+      _loading = false;
+      return;
+    }
     final ad = BannerAd(
       size: AdSize.banner,
       adUnitId: unitId,
@@ -69,11 +83,28 @@ class _HomeBannerAdState extends State<HomeBannerAd> {
           _loading = false;
           _retry?.cancel();
           _retry = null;
+          widget.runtime.diagnostics.update('banner loaded', () {
+            widget.runtime.diagnostics.banner = AdLoadEvent.loaded(
+              DateTime.now(),
+            );
+          });
           setState(() => _banner = loaded as BannerAd);
         },
-        onAdFailedToLoad: (failed, _) {
+        onAdFailedToLoad: (failed, error) {
           failed.dispose();
           _loading = false;
+          widget.runtime.diagnostics.update(
+            'banner failed code=${error.code} domain=${error.domain} '
+            'message=${error.message}',
+            () {
+              widget.runtime.diagnostics.banner = AdLoadEvent.failed(
+                DateTime.now(),
+                error.code,
+                error.domain,
+                error.message,
+              );
+            },
+          );
           if (mounted && _retry == null) {
             _retry = Timer(const Duration(seconds: 15), () {
               _retry = null;

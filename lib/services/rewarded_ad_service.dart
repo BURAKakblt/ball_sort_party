@@ -7,6 +7,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../economy/economy_backend.dart';
 import '../economy/economy_service.dart';
 import 'ad_config.dart';
+import 'ad_diagnostics.dart';
 import 'ad_consent_service.dart';
 
 /// Result of showing a rewarded ad. `completed` means the SDK earned-reward
@@ -30,13 +31,48 @@ class UnavailableRewardedAdService extends RewardedAdService {
   Future<AdResult> show(AdPlacement placement) async => AdResult.notCompleted;
 }
 
+/// How long a presented rewarded ad may stay open before the service stops
+/// waiting for its dismiss callback. Real rewarded creatives (30 s video plus
+/// an end card, or a backgrounded app) regularly exceed 30 seconds, so this
+/// is a stuck-state safety net only, never a reward decision.
+const rewardedDismissSafetyTimeout = Duration(minutes: 5);
+
+/// Resolves a shown rewarded ad. [closed] completes with whether the SDK's
+/// earned-reward callback fired before dismissal. If the dismiss callback
+/// never arrives, the SDK's own earned flag decides: a user who earned the
+/// reward keeps it, one who did not gets nothing.
+Future<bool> rewardOutcome(
+  Future<bool> closed,
+  bool Function() earned, {
+  Duration safety = rewardedDismissSafetyTimeout,
+}) => closed.timeout(safety, onTimeout: earned);
+
+/// Back-off after consecutive load failures (no fill, network error):
+/// 15 s, 30 s, 60 s … capped at 5 minutes, so a no-fill streak does not keep
+/// hammering the ad server every 15 seconds.
+Duration adLoadRetryDelay(int consecutiveFailures) {
+  final step = (consecutiveFailures - 1).clamp(0, 5);
+  final seconds = 15 * (1 << step);
+  return Duration(seconds: seconds > 300 ? 300 : seconds);
+}
+
 /// Shared Mobile Ads initialisation. UMP must complete before either banner
 /// or rewarded inventory starts loading.
 class AdsRuntime {
-  AdsRuntime(this.config, this.consent);
+  AdsRuntime(this.config, this.consent, {AdDiagnostics? diagnostics})
+    : diagnostics = diagnostics ?? AdDiagnostics() {
+    this.diagnostics.update(
+      'config env=${config.environment.name} enabled=${config.enabled}',
+      () {
+        this.diagnostics.environment = config.environment.name;
+        this.diagnostics.adsDisabled = !config.enabled;
+      },
+    );
+  }
 
   final AdConfig config;
   final AdConsentService consent;
+  final AdDiagnostics diagnostics;
   Future<bool>? _start;
   bool _blockedByConsent = false;
 
@@ -50,18 +86,46 @@ class AdsRuntime {
   }
 
   Future<bool> _startOnce() async {
-    if (!config.enabled) return false;
-    await consent.initialize();
-    if (!consent.canRequestAds) {
-      _blockedByConsent = true;
+    if (!config.enabled) {
+      diagnostics.update('init skipped: ads disabled', () {
+        diagnostics.initResult = 'kapalı (yapılandırma)';
+      });
       return false;
     }
-    _blockedByConsent = false;
-    await MobileAds.instance.updateRequestConfiguration(
-      RequestConfiguration(testDeviceIds: config.testDeviceIds),
-    );
-    await MobileAds.instance.initialize();
-    return true;
+    try {
+      await consent.initialize();
+      diagnostics.update(
+        'consent ready=${consent.isReady} canRequestAds=${consent.canRequestAds} '
+        'privacyOptionsRequired=${consent.privacyOptionsRequired}',
+        () {
+          diagnostics.consentReady = consent.isReady;
+          diagnostics.canRequestAds = consent.canRequestAds;
+          diagnostics.privacyOptionsRequired = consent.privacyOptionsRequired;
+        },
+      );
+      if (!consent.canRequestAds) {
+        _blockedByConsent = true;
+        diagnostics.update('init blocked: UMP canRequestAds=false', () {
+          diagnostics.initResult = 'UMP izin vermedi';
+        });
+        return false;
+      }
+      _blockedByConsent = false;
+      await MobileAds.instance.updateRequestConfiguration(
+        RequestConfiguration(testDeviceIds: config.testDeviceIds),
+      );
+      await MobileAds.instance.initialize();
+      diagnostics.update('init ok', () => diagnostics.initResult = 'başarılı');
+      return true;
+    } catch (e) {
+      // A failed start must not be cached forever: the next banner/rewarded
+      // attempt tries again instead of leaving ads off for the whole session.
+      _start = null;
+      diagnostics.update('init failed: ${e.runtimeType}', () {
+        diagnostics.initResult = 'hata: ${e.runtimeType}';
+      });
+      return false;
+    }
   }
 }
 
@@ -83,6 +147,7 @@ class GoogleRewardedAdService extends RewardedAdService {
   final Map<AdPlacement, _LoadedRewardedAd> _ads = {};
   final Set<AdPlacement> _loading = {};
   final Map<AdPlacement, Timer> _retryTimers = {};
+  final Map<AdPlacement, int> _loadFailures = {};
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
   Timer? _localRetryTimer;
   bool _online = false;
@@ -196,9 +261,30 @@ class GoogleRewardedAdService extends RewardedAdService {
               return;
             }
             _ads[placement] = _LoadedRewardedAd(ad, session);
+            _loadFailures.remove(placement);
+            runtime.diagnostics.update('rewarded ${placement.name} loaded', () {
+              runtime.diagnostics.rewarded[placement.name] = AdLoadEvent.loaded(
+                DateTime.now(),
+              );
+            });
             _finishLoad(placement, retry: false);
           },
-          onAdFailedToLoad: (_) => _finishLoad(placement, retry: true),
+          onAdFailedToLoad: (error) {
+            runtime.diagnostics.update(
+              'rewarded ${placement.name} failed code=${error.code} '
+              'domain=${error.domain} message=${error.message}',
+              () {
+                runtime.diagnostics.rewarded[placement.name] =
+                    AdLoadEvent.failed(
+                      DateTime.now(),
+                      error.code,
+                      error.domain,
+                      error.message,
+                    );
+              },
+            );
+            _finishLoad(placement, retry: true);
+          },
         ),
       );
     } catch (_) {
@@ -214,7 +300,9 @@ class GoogleRewardedAdService extends RewardedAdService {
 
   void _scheduleRetry(AdPlacement placement) {
     if (!_online || _retryTimers.containsKey(placement)) return;
-    _retryTimers[placement] = Timer(const Duration(seconds: 15), () {
+    final failures = _loadFailures[placement] =
+        (_loadFailures[placement] ?? 0) + 1;
+    _retryTimers[placement] = Timer(adLoadRetryDelay(failures), () {
       _retryTimers.remove(placement);
       if (_online) unawaited(_load(placement));
     });
@@ -241,13 +329,7 @@ class GoogleRewardedAdService extends RewardedAdService {
     );
     try {
       await loaded.ad.show(onUserEarnedReward: (_, _) => earned = true);
-      // A terminated/backgrounded ad process must not leave the service stuck
-      // in the showing state forever. A timeout is treated exactly like an
-      // incomplete ad: no callback, no reward.
-      final sdkConfirmed = await closed.future.timeout(
-        const Duration(seconds: 30),
-        onTimeout: () => false,
-      );
+      final sdkConfirmed = await rewardOutcome(closed.future, () => earned);
       if (!sdkConfirmed) return AdResult.notCompleted;
       if (loaded.session case final session?) {
         return await economy.waitForAdReward(session)
