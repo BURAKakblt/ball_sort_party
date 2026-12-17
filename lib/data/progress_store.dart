@@ -48,6 +48,10 @@ abstract final class SaveSchema {
   static const key = 'player_progress';
   static const legacyKey = 'player_progress_v1';
 
+  /// Copy of the first save that could not be read (corrupted JSON or an
+  /// unexpected structure). Kept for support; never overwritten.
+  static const unreadableKey = 'player_progress_unreadable';
+
   /// Reads the newest save, upgrading a legacy one. Returns null when there
   /// is no usable save. The legacy key is never modified (kept as backup).
   static Map<String, dynamic>? load(ProgressStore store) {
@@ -70,7 +74,8 @@ abstract final class SaveSchema {
   /// Upgrades [data] step by step to [current].
   static Map<String, dynamic> migrate(Map<String, dynamic> data) {
     final m = Map<String, dynamic>.of(data);
-    var version = (m['schema'] as num?)?.toInt() ?? 1;
+    final schema = m['schema'];
+    var version = schema is num ? schema.toInt() : 1;
     if (version < 2) {
       m['processed'] = <String>[];
       version = 2;

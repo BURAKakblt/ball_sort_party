@@ -918,7 +918,25 @@ class PlayerProgress extends ChangeNotifier {
 
   // ---------------------------------------------------------------- persistence
 
-  void _load() => _fromJson(SaveSchema.load(_store) ?? {});
+  /// Never throws: an unreadable save must not crash every app launch. The
+  /// original document is preserved under [SaveSchema.unreadableKey] before
+  /// the next write replaces it, and the game starts with defaults.
+  void _load() {
+    final raw = _store.read(SaveSchema.key);
+    Map<String, dynamic>? data;
+    try {
+      data = SaveSchema.load(_store);
+      _fromJson(data ?? {});
+    } catch (_) {
+      data = null;
+      _fromJson({});
+    }
+    if (raw != null &&
+        data == null &&
+        _store.read(SaveSchema.unreadableKey) == null) {
+      _store.write(SaveSchema.unreadableKey, raw).ignore();
+    }
+  }
 
   /// Type-checked reads: a damaged field falls back to its default instead
   /// of crashing the game.
