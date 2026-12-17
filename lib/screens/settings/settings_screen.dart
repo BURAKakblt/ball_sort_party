@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -225,12 +226,17 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     _Divider(),
                     _PrivacyOptionsRow(),
-                    _Divider(),
-                    _InfoRow(
-                      icon: Icons.restore_rounded,
-                      label: 'Satın Alımları Geri Yükle',
-                      trailing: SoonBadge(),
-                    ),
+                    // No in-app purchases exist yet: a "coming soon" restore
+                    // row is a placeholder App Review can reject, so it is
+                    // shown in development builds only (like the shop packs).
+                    if (!kReleaseMode) ...[
+                      _Divider(),
+                      _InfoRow(
+                        icon: Icons.restore_rounded,
+                        label: 'Satın Alımları Geri Yükle',
+                        trailing: SoonBadge(),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -561,18 +567,21 @@ class _CloudSaveCard extends StatelessWidget {
                   ),
                 ),
               ],
-              const SizedBox(height: 10),
-              const Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Apple / Google hesabı bağla',
-                      style: AppText.label,
+              // Account linking is not implemented: development builds only.
+              if (!kReleaseMode) ...[
+                const SizedBox(height: 10),
+                const Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Apple / Google hesabı bağla',
+                        style: AppText.label,
+                      ),
                     ),
-                  ),
-                  SoonBadge(),
-                ],
-              ),
+                    SoonBadge(),
+                  ],
+                ),
+              ],
             ],
           ),
         );
