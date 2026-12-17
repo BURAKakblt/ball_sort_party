@@ -57,6 +57,8 @@ defines=(
   --dart-define=APP_ENV=prod
   --dart-define=FIREBASE_ENV=prod
   --dart-define=ADS_DISABLED=1
+  --dart-define=BSP_TEST_APP=1
+  --dart-define=BSP_TEST_BUNDLE_ID="$test_bundle_id"
   --dart-define=FIREBASE_PROD_API_KEY="$api_key"
   --dart-define=FIREBASE_PROD_APP_ID="$firebase_app_id"
   --dart-define=FIREBASE_PROD_MESSAGING_SENDER_ID="$sender_id"

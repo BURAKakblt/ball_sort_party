@@ -5,6 +5,7 @@ import '../home/main_shell.dart';
 import '../../economy/economy_service.dart';
 import '../../app.dart';
 import '../../audio/audio_service.dart';
+import '../../build_identity.dart';
 import '../../cloud/sync_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -12,6 +13,7 @@ import '../../core/widgets/backgrounds.dart';
 import '../../core/widgets/game_button.dart';
 import '../../core/widgets/game_dialog.dart';
 import '../../services/ad_config.dart';
+import '../../debug/test_firebase_info.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -167,6 +169,10 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 16),
               const _SectionLabel('BULUT KAYIT'),
               const _CloudSaveCard(),
+              if (BuildIdentity.isIsolatedTestApp) ...[
+                const SizedBox(height: 12),
+                const TestFirebaseInfoCard(),
+              ],
               const SizedBox(height: 16),
               const _SectionLabel('OYUN'),
               GlassPanel(

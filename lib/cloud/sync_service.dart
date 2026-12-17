@@ -87,11 +87,18 @@ class SyncService extends ChangeNotifier {
   String? accountNotice;
   Timer? _timer;
 
+  String? _firebaseProjectId;
+  String? _firebaseAppName;
+  String? _firebaseBundleId;
+
   SyncStatus get status => _status;
 
   /// Human-readable reason for the current status (Turkish, for the UI).
   String? get detail => _detail;
   CloudUser? get user => _auth?.currentUser;
+  String? get firebaseProjectId => _firebaseProjectId;
+  String? get firebaseAppName => _firebaseAppName;
+  String? get firebaseBundleId => _firebaseBundleId;
   bool get isConfigured => _repo != null;
   bool get hasPendingChanges => outbox.isDirty;
   DateTime? get lastSyncedAt => outbox.lastSyncedAtMs == null
@@ -112,6 +119,19 @@ class SyncService extends ChangeNotifier {
     _auth = null;
     _repo = null;
     _set(SyncStatus.notConfigured, reason);
+  }
+
+  /// Records only public Firebase identity metadata for the isolated test
+  /// diagnostics. Secrets, tokens and API keys are never retained here.
+  void setFirebaseIdentity({
+    required String projectId,
+    required String appName,
+    String? bundleId,
+  }) {
+    _firebaseProjectId = projectId;
+    _firebaseAppName = appName;
+    _firebaseBundleId = bundleId;
+    notifyListeners();
   }
 
   void markConnecting() => _set(SyncStatus.connecting, 'Bağlanıyor…');

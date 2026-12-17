@@ -80,6 +80,11 @@ Future<void> startCloud(
           : Firebase.apps.isNotEmpty
           ? Firebase.app()
           : await Firebase.initializeApp(options: options);
+      sync.setFirebaseIdentity(
+        projectId: app.options.projectId,
+        appName: app.name,
+        bundleId: app.options.iosBundleId,
+      );
       // Emulators don't enforce App Check; real projects always get it.
       final plan = config.appCheck;
       await FirebaseAppCheck.instanceFor(app: app)
@@ -98,6 +103,11 @@ Future<void> startCloud(
       final app = await Firebase.initializeApp(
         name: CloudConfig.demoProjectId,
         options: options,
+      );
+      sync.setFirebaseIdentity(
+        projectId: app.options.projectId,
+        appName: app.name,
+        bundleId: app.options.iosBundleId,
       );
       auth = FirebaseAuth.instanceFor(app: app);
       db = FirebaseFirestore.instanceFor(app: app);
