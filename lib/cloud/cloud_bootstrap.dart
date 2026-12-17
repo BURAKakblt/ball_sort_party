@@ -110,9 +110,12 @@ Future<void> startCloud(
         )..useFunctionsEmulator(config.emulatorHost, CloudConfig.functionsPort);
       }
     }
+    final authService = FirebaseAuthService(auth);
+    final repository = FirestoreCloudRepository(db, levelCount: kLevels.length);
     await sync.attach(
-      auth: FirebaseAuthService(auth),
-      repo: FirestoreCloudRepository(db, levelCount: kLevels.length),
+      auth: authService,
+      repo: repository,
+      deletionRepository: repository,
     );
     if (economy != null) {
       // The economy follows the progress sync: after every successful upload

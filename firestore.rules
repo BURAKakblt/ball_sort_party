@@ -54,13 +54,15 @@ service cloud.firestore {
       allow write: if false; // profile is created by the server
 
       match /progress/{docId} {
-        allow read: if isOwner(uid) && docId == 'main';
+        // A player may inspect/delete only progress documents under their own
+        // UID. Writes remain limited to the validated canonical `main` doc.
+        allow read: if isOwner(uid);
         allow create: if isOwner(uid) && docId == 'main'
           && validProgress(request.resource.data);
         allow update: if isOwner(uid) && docId == 'main'
           && validProgress(request.resource.data)
           && notRegressing(request.resource.data, resource.data);
-        allow delete: if false;
+        allow delete: if isOwner(uid);
       }
 
       // Server-authoritative economy: the client may only read it.

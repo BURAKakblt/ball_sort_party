@@ -54,7 +54,7 @@
 
       <section class="card"><h2>5. Kullanıcı seçenekleri ve veri silme</h2>
         <p>Reklam gizlilik seçenekleri, UMP gerekli gördüğünde uygulamanın Ayarlar ekranından yeniden açılabilir. iOS ATT seçimi cihazın sistem ayarlarından yönetilir. Yerel ilerleme Ayarlar’daki sıfırlama işlemiyle silinebilir; bu işlem buluttaki anonim Firestore belgesini silmez.</p>
-        <p>Anonim Firebase hesabını ve Firestore ilerlemesini silen bir kullanıcı arayüzü veya doğrulanmış destek prosedürü mevcut değildir. Bu özellik ve gerçek veri silme iletişim kanalı, App Store yayını öncesi tamamlanmalıdır. Kullanıcıya şu anda yapılmayan bir silme işlemi vaat edilmez.</p>
+        <p>Uygulamada iki aşamalı “Hesabımı ve Verilerimi Sil” akışı hazırlanmıştır. Akış önce kendi ilerleme belgelerini sunucudan siler, sunucu onayını kontrol eder, ardından anonim Firebase hesabını siler ve yerel kaydı temizler. Sunucuya ait ekonomi veya satın alma belgeleri bulunursa istemci bunları silemez ve hesap silme işlemi destek kanalına yönlendirilmek üzere durur. Bu akışın PROD Rules sürümü yayınlanmadan önce gerçek cihazda doğrulanması gerekir.</p>
       </section>
 
       <section class="card"><h2>6. Apple kaynakları</h2><p>Apple’ın gizlilik açıklaması için <a href="https://www.apple.com/legal/privacy/">Apple Gizlilik Politikası</a>, ATT hakkında teknik bilgi için <a href="https://developer.apple.com/documentation/apptrackingtransparency">AppTrackingTransparency dokümantasyonu</a> kullanılabilir.</p></section>

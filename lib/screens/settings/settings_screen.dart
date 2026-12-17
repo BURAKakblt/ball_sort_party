@@ -32,6 +32,63 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _deleteAccount(BuildContext context) async {
+    final sync = AppScope.syncOf(context);
+    if (sync == null || !sync.isConfigured || sync.user == null) {
+      showToast(
+        context,
+        'Bulut hesabı hazır değil. Hesap silme için bağlantı gerekir.',
+      );
+      return;
+    }
+    final first = await showGameDialog<bool>(
+      context,
+      title: 'HESABI VE VERİLERİ SİL',
+      message:
+          'Anonim Firebase hesabın ve bu hesaba ait bulut ilerlemen silinecek. '
+          'Can, altın ve cihazdaki oyun kaydı da bu cihazdan kaldırılacak. '
+          'Bu işlem geri alınamaz.',
+      actions: const [
+        DialogAction('DEVAM ET', true, palette: ButtonPalette.pink),
+        DialogAction('VAZGEÇ', false, palette: ButtonPalette.navy),
+      ],
+    );
+    if (first != true || !context.mounted) return;
+    final second = await showGameDialog<bool>(
+      context,
+      title: 'SON ONAY',
+      message:
+          'Hesap silindiğinde eski anonim ilerleme yeni bir hesapta geri yüklenmez. '
+          'Silme işlemini şimdi başlatmak istediğine emin misin?',
+      actions: const [
+        DialogAction('KALICI OLARAK SİL', true, palette: ButtonPalette.pink),
+        DialogAction('VAZGEÇ', false, palette: ButtonPalette.navy),
+      ],
+    );
+    if (second != true || !context.mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    final result = await sync.deleteAccountAndData();
+    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    if (!context.mounted) return;
+    if (result.succeeded) {
+      showToast(context, result.message);
+    } else {
+      await showGameDialog<bool>(
+        context,
+        title: 'SİLME TAMAMLANAMADI',
+        message: result.message,
+        actions: const [
+          DialogAction('TAMAM', true, palette: ButtonPalette.navy),
+        ],
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppScope.of(context);
@@ -175,6 +232,14 @@ class SettingsScreen extends StatelessWidget {
                 height: 52,
                 palette: ButtonPalette.pink,
                 onPressed: () => _reset(context),
+              ),
+              const SizedBox(height: 12),
+              GameButton(
+                label: 'HESABIMI VE VERİLERİMİ SİL',
+                icon: Icons.person_remove_rounded,
+                height: 52,
+                palette: ButtonPalette.pink,
+                onPressed: () => _deleteAccount(context),
               ),
               const SizedBox(height: 20),
               const Center(

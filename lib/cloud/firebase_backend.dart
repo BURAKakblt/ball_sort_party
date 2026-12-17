@@ -38,7 +38,10 @@ class NoAccountCredentials implements AccountCredentialSource {
 }
 
 class FirebaseAuthService implements AuthService {
-  FirebaseAuthService(this._auth, {this.credentials = const NoAccountCredentials()});
+  FirebaseAuthService(
+    this._auth, {
+    this.credentials = const NoAccountCredentials(),
+  });
 
   final FirebaseAuth _auth;
   final AccountCredentialSource credentials;
@@ -68,7 +71,11 @@ class FirebaseAuthService implements AuthService {
   }
 
   /// Session errors meaning the account no longer exists server-side.
-  static const _gone = {'user-not-found', 'user-token-expired', 'invalid-user-token'};
+  static const _gone = {
+    'user-not-found',
+    'user-token-expired',
+    'invalid-user-token',
+  };
 
   @override
   Future<CloudUser?> replaceIfInvalid() async {
@@ -79,8 +86,12 @@ class FirebaseAuthService implements AuthService {
       await user.getIdToken(true);
       return null;
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'user-disabled') throw const PermanentCloudError('auth/user-disabled');
-      if (!_gone.contains(e.code)) throw _classify(e);
+      if (e.code == 'user-disabled') {
+        throw const PermanentCloudError('auth/user-disabled');
+      }
+      if (!_gone.contains(e.code)) {
+        throw _classify(e);
+      }
       await _auth.signOut();
       try {
         return _map((await _auth.signInAnonymously()).user!);
@@ -101,16 +112,31 @@ class FirebaseAuthService implements AuthService {
       await user.linkWithCredential(credential);
       return LinkOutcome.linked;
     } on FirebaseAuthException catch (e) {
-      return e.code == 'credential-already-in-use' || e.code == 'email-already-in-use'
+      return e.code == 'credential-already-in-use' ||
+              e.code == 'email-already-in-use'
           ? LinkOutcome.alreadyInUse
           : LinkOutcome.failed;
+    }
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const PermanentCloudError('auth/no-current-user');
+    }
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      throw _classify(e);
     }
   }
 }
 
 /// Progress lives in ONE document per player so a sync is one transaction:
 ///   users/{uid}/progress/main
-class FirestoreCloudRepository implements CloudRepository {
+class FirestoreCloudRepository
+    implements CloudRepository, AccountDeletionRepository {
   FirestoreCloudRepository(this._db, {required this.levelCount});
 
   final FirebaseFirestore _db;
@@ -132,9 +158,61 @@ class FirestoreCloudRepository implements CloudRepository {
             ? CloudProgress.fromJson(snap.data(), levelCount: levelCount)
             : CloudProgress.empty;
         final merged = merge(local, remote);
-        tx.set(_doc(uid), {...merged.toJson(), 'serverUpdatedAt': FieldValue.serverTimestamp()});
+        tx.set(_doc(uid), {
+          ...merged.toJson(),
+          'serverUpdatedAt': FieldValue.serverTimestamp(),
+        });
         return merged;
       });
+    } on FirebaseException catch (e) {
+      throw _classify(e);
+    }
+  }
+
+  CollectionReference<Map<String, dynamic>> _collection(
+    String uid,
+    String name,
+  ) => _db.collection('users').doc(uid).collection(name);
+
+  @override
+  Future<void> deleteOwnedProgress(String uid) async {
+    try {
+      // Economy and purchase documents are server-owned. A client may read
+      // them for an inventory check, but may never delete them. Refuse account
+      // deletion rather than orphaning server-authoritative data.
+      for (final name in ['economy', 'purchases']) {
+        final protectedDocs = await _collection(uid, name).get();
+        if (protectedDocs.docs.isNotEmpty) {
+          throw const PermanentCloudError(
+            'account-deletion/server-owned-data-present',
+          );
+        }
+      }
+
+      final progress = _collection(uid, 'progress');
+      final docs = await progress.get();
+      // Firestore batches are limited to 500 writes. Keep headroom for SDK
+      // bookkeeping so an unexpectedly large legacy progress collection is
+      // still deleted in bounded, acknowledged chunks.
+      for (var offset = 0; offset < docs.docs.length; offset += 450) {
+        final batch = _db.batch();
+        final end = offset + 450 < docs.docs.length
+            ? offset + 450
+            : docs.docs.length;
+        for (final doc in docs.docs.sublist(offset, end)) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      }
+
+      // A successful commit is the server acknowledgement. Read once more so
+      // a partial/failed deletion can never be reported as complete.
+      final remaining = await progress.get();
+      if (remaining.docs.isNotEmpty) {
+        throw const PermanentCloudError(
+          'account-deletion/progress-still-present',
+        );
+      }
     } on FirebaseException catch (e) {
       throw _classify(e);
     }

@@ -22,12 +22,37 @@ class SyncOutbox {
   int? _lastSyncedAtMs;
   int? _nextAttemptAtMs;
   String? _lastError;
+  bool _deletionPending = false;
+  bool _deletionCloudCleared = false;
 
   bool get isDirty => _dirty;
   int get consecutiveFailures => _failures;
   int? get lastSyncedAtMs => _lastSyncedAtMs;
   int? get nextAttemptAtMs => _nextAttemptAtMs;
   String? get lastError => _lastError;
+  bool get deletionPending => _deletionPending;
+  bool get deletionCloudCleared => _deletionCloudCleared;
+
+  /// Persist the deletion intent before touching the server. If the app is
+  /// killed halfway through, the next launch must not upload the old local
+  /// snapshot again.
+  Future<void> beginDeletion() async {
+    _deletionPending = true;
+    _deletionCloudCleared = false;
+    await _save();
+  }
+
+  Future<void> markDeletionCloudCleared() async {
+    _deletionPending = true;
+    _deletionCloudCleared = true;
+    await _save();
+  }
+
+  Future<void> clearDeletion() async {
+    _deletionPending = false;
+    _deletionCloudCleared = false;
+    await _save();
+  }
 
   /// Retry delay after [failures] consecutive failures: 5 s, 10 s, 20 s …
   /// capped at 5 minutes.
@@ -60,7 +85,8 @@ class SyncOutbox {
     _save();
   }
 
-  bool canAttempt(int nowMs) => _nextAttemptAtMs == null || nowMs >= _nextAttemptAtMs!;
+  bool canAttempt(int nowMs) =>
+      _nextAttemptAtMs == null || nowMs >= _nextAttemptAtMs!;
 
   void _load() {
     try {
@@ -68,17 +94,23 @@ class SyncOutbox {
       if (m is! Map) return;
       _dirty = m['dirty'] == true;
       _failures = m['failures'] is num ? (m['failures'] as num).toInt() : 0;
-      _lastSyncedAtMs = m['lastSyncedAt'] is num ? (m['lastSyncedAt'] as num).toInt() : null;
-      _nextAttemptAtMs = m['nextAttemptAt'] is num ? (m['nextAttemptAt'] as num).toInt() : null;
+      _lastSyncedAtMs = m['lastSyncedAt'] is num
+          ? (m['lastSyncedAt'] as num).toInt()
+          : null;
+      _nextAttemptAtMs = m['nextAttemptAt'] is num
+          ? (m['nextAttemptAt'] as num).toInt()
+          : null;
       _lastError = m['lastError'] is String ? m['lastError'] as String : null;
+      _deletionPending = m['deletionPending'] == true;
+      _deletionCloudCleared = m['deletionCloudCleared'] == true;
     } on FormatException {
       // Damaged outbox: treat local data as unsynced (safe default).
       _dirty = true;
     }
   }
 
-  void _save() {
-    _store.write(
+  Future<void> _save() async {
+    await _store.write(
       key,
       jsonEncode({
         'dirty': _dirty,
@@ -86,6 +118,8 @@ class SyncOutbox {
         'lastSyncedAt': _lastSyncedAtMs,
         'nextAttemptAt': _nextAttemptAtMs,
         'lastError': _lastError,
+        'deletionPending': _deletionPending,
+        'deletionCloudCleared': _deletionCloudCleared,
       }),
     );
   }

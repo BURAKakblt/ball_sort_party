@@ -39,6 +39,10 @@ abstract interface class AuthService {
   /// the cloud save is kept).
   Future<LinkOutcome> link(AccountProvider provider);
 
+  /// Permanently deletes the currently authenticated Firebase account.
+  /// Implementations must not silently replace it with a new guest account.
+  Future<void> deleteAccount();
+
   /// Checks that the signed-in account still exists on the server. If it was
   /// deleted (or its session can't be refreshed any more), signs in a NEW
   /// guest account and returns it — the old account's cloud data is NOT
@@ -76,4 +80,14 @@ abstract interface class CloudRepository {
     CloudProgress local,
     CloudProgress Function(CloudProgress local, CloudProgress remote) merge,
   );
+}
+
+/// Client-deletable cloud data. Server-owned collections are deliberately
+/// excluded: deleting economy or ledger records from the client would weaken
+/// the economy audit trail and is not allowed by Firestore Rules.
+abstract interface class AccountDeletionRepository {
+  /// Deletes every document in the user's progress collection and verifies
+  /// that the server no longer returns one. Throws before account deletion if
+  /// protected, server-owned data is present.
+  Future<void> deleteOwnedProgress(String uid);
 }

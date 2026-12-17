@@ -21,10 +21,12 @@ import '../data/persistence_test.dart' show MemoryStore;
 
 /// Firestore stand-in: one JSON document per uid, transactional merge,
 /// switchable outages.
-class FakeCloud implements CloudRepository {
+class FakeCloud implements CloudRepository, AccountDeletionRepository {
   final Map<String, String> docs = {};
   Exception? failWith;
+  Exception? deleteFailWith;
   int writes = 0;
+  int deletes = 0;
 
   /// Accounts that were deleted: every request for them is refused.
   final Set<String> deleted = {};
@@ -54,6 +56,14 @@ class FakeCloud implements CloudRepository {
     writes++;
     return merged;
   }
+
+  @override
+  Future<void> deleteOwnedProgress(String uid) async {
+    final f = deleteFailWith;
+    if (f != null) throw f;
+    docs.remove(uid);
+    deletes++;
+  }
 }
 
 class FakeAuth implements AuthService {
@@ -61,6 +71,8 @@ class FakeAuth implements AuthService {
   final String uid;
   CloudUser? _user;
   bool offline = false;
+  Exception? deleteFailWith;
+  int deleteCalls = 0;
 
   @override
   CloudUser? get currentUser => _user;
@@ -74,6 +86,14 @@ class FakeAuth implements AuthService {
   @override
   Future<LinkOutcome> link(AccountProvider provider) async =>
       LinkOutcome.notAvailable;
+
+  @override
+  Future<void> deleteAccount() async {
+    final f = deleteFailWith;
+    if (f != null) throw f;
+    deleteCalls++;
+    _user = null;
+  }
 
   /// Set to a new uid to simulate a deleted account being replaced.
   String? replacement;
@@ -492,6 +512,80 @@ void main() {
         expect(d.sync.accountNotice, isNull);
       },
     );
+  });
+
+  group('account and cloud data deletion', () {
+    test('deletes progress, then auth, then local state exactly once', () async {
+      final d = Device(clock);
+      d.clear(1, 3);
+      final auth = FakeAuth('delete-me');
+      await d.sync.attach(
+        auth: auth,
+        repo: cloud,
+        deletionRepository: cloud,
+      );
+      expect(cloud.doc('delete-me'), isNotNull);
+
+      final result = await d.sync.deleteAccountAndData();
+      expect(result.status, AccountDeletionStatus.deleted);
+      expect(cloud.doc('delete-me'), isNull);
+      expect(cloud.deletes, 1);
+      expect(auth.deleteCalls, 1);
+      expect(auth.currentUser, isNull);
+      expect(d.progress.starsFor(1), 0);
+      expect(d.progress.coins, PlayerProgress.startingCoins);
+      expect(d.sync.status, SyncStatus.notConfigured);
+      expect(d.sync.outbox.deletionPending, isFalse);
+    });
+
+    test('network failure pauses sync and can be retried without data loss', () async {
+      final d = Device(clock);
+      d.clear(1, 2);
+      final auth = FakeAuth('retry-delete');
+      await d.sync.attach(
+        auth: auth,
+        repo: cloud,
+        deletionRepository: cloud,
+      );
+      cloud.deleteFailWith = const TransientCloudError('firestore/unavailable');
+
+      final failed = await d.sync.deleteAccountAndData();
+      expect(failed.status, AccountDeletionStatus.failed);
+      expect(auth.deleteCalls, 0);
+      expect(d.progress.starsFor(1), 2);
+      expect(d.sync.outbox.deletionPending, isTrue);
+      expect(await d.sync.syncNow(force: true), SyncResult.deferred);
+
+      cloud.deleteFailWith = null;
+      final retried = await d.sync.deleteAccountAndData();
+      expect(retried.status, AccountDeletionStatus.deleted);
+      expect(auth.currentUser, isNull);
+      expect(d.progress.starsFor(1), 0);
+    });
+
+    test('auth failure after cloud delete never reuploads old progress', () async {
+      final d = Device(clock);
+      d.clear(1, 2);
+      final auth = FakeAuth('auth-retry')
+        ..deleteFailWith = const TransientCloudError('auth/network-request-failed');
+      await d.sync.attach(
+        auth: auth,
+        repo: cloud,
+        deletionRepository: cloud,
+      );
+
+      final failed = await d.sync.deleteAccountAndData();
+      expect(failed.status, AccountDeletionStatus.failed);
+      expect(cloud.doc('auth-retry'), isNull);
+      expect(d.progress.starsFor(1), 2);
+      expect(await d.sync.syncNow(force: true), SyncResult.deferred);
+
+      auth.deleteFailWith = null;
+      final retried = await d.sync.deleteAccountAndData();
+      expect(retried.status, AccountDeletionStatus.deleted);
+      expect(auth.currentUser, isNull);
+      expect(d.progress.starsFor(1), 0);
+    });
   });
 
   group('App Check modes', () {

@@ -29,6 +29,23 @@ enum SyncStatus {
 
 enum SyncResult { synced, notConfigured, deferred, offline, failed }
 
+enum AccountDeletionStatus {
+  deleted,
+  unavailable,
+  blocked,
+  failed,
+  partiallyDeleted,
+}
+
+class AccountDeletionResult {
+  const AccountDeletionResult(this.status, this.message);
+
+  final AccountDeletionStatus status;
+  final String message;
+
+  bool get succeeded => status == AccountDeletionStatus.deleted;
+}
+
 /// Keeps PlayerProgress and the cloud copy in step.
 ///
 /// Offline-first: the game always reads and writes local data; sync runs in
@@ -42,6 +59,7 @@ class SyncService extends ChangeNotifier {
     this.autoSync = true,
     this.debounce = const Duration(seconds: 3),
   }) : _now = clock ?? DateTime.now {
+    _deletionPaused = outbox.deletionPending;
     progress.addListener(_onLocalChange);
   }
 
@@ -60,6 +78,9 @@ class SyncService extends ChangeNotifier {
   bool _applying = false;
   bool _running = false;
   bool _recovering = false;
+  bool _deletionBusy = false;
+  late bool _deletionPaused;
+  AccountDeletionRepository? _deletionRepository;
 
   /// Set when the guest account had to be replaced (it was deleted): shown to
   /// the player. Local progress is kept and uploaded to the new account.
@@ -73,13 +94,16 @@ class SyncService extends ChangeNotifier {
   CloudUser? get user => _auth?.currentUser;
   bool get isConfigured => _repo != null;
   bool get hasPendingChanges => outbox.isDirty;
-  DateTime? get lastSyncedAt =>
-      outbox.lastSyncedAtMs == null ? null : DateTime.fromMillisecondsSinceEpoch(outbox.lastSyncedAtMs!);
+  DateTime? get lastSyncedAt => outbox.lastSyncedAtMs == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(outbox.lastSyncedAtMs!);
 
   void _set(SyncStatus s, [String? detail]) {
     _status = s;
     _detail = detail;
-    if (kDebugMode) debugPrint('[sync] ${s.name}${detail == null ? '' : ' — $detail'}');
+    if (kDebugMode) {
+      debugPrint('[sync] ${s.name}${detail == null ? '' : ' — $detail'}');
+    }
     notifyListeners();
   }
 
@@ -93,14 +117,39 @@ class SyncService extends ChangeNotifier {
   void markConnecting() => _set(SyncStatus.connecting, 'Bağlanıyor…');
 
   /// Connects a working backend and runs a first sync.
-  Future<SyncResult> attach({required AuthService auth, required CloudRepository repo}) {
+  Future<SyncResult> attach({
+    required AuthService auth,
+    required CloudRepository repo,
+    AccountDeletionRepository? deletionRepository,
+  }) async {
     _auth = auth;
     _repo = repo;
+    _deletionRepository = deletionRepository;
+    // If the app was killed after the progress commit but after Auth had
+    // already lost the user session, never sign in a replacement account and
+    // upload the old local snapshot. The persisted marker proves that cloud
+    // progress was acknowledged as deleted, so clearing local data is the
+    // only safe recovery.
+    if (_deletionPaused &&
+        outbox.deletionCloudCleared &&
+        auth.currentUser == null) {
+      await progress.resetAll();
+      await outbox.clearDeletion();
+      _auth = null;
+      _repo = null;
+      _deletionRepository = null;
+      _deletionPaused = false;
+      _set(
+        SyncStatus.notConfigured,
+        'Hesap silme sonrası yerel kayıt temizlendi',
+      );
+      return SyncResult.notConfigured;
+    }
     return syncNow(force: true);
   }
 
   void _onLocalChange() {
-    if (_applying) return; // our own cloud→local apply
+    if (_applying || _deletionPaused) return; // cloud apply or account deletion
     outbox.markDirty();
     if (!autoSync || _repo == null) return;
     _timer?.cancel();
@@ -110,6 +159,7 @@ class SyncService extends ChangeNotifier {
   /// Uploads local progress merged with the cloud copy, then applies the
   /// merged result locally. Safe to call any time; never throws.
   Future<SyncResult> syncNow({bool force = false}) async {
+    if (_deletionPaused) return SyncResult.deferred;
     final repo = _repo, auth = _auth;
     if (repo == null || auth == null) return SyncResult.notConfigured;
     final now = _now().millisecondsSinceEpoch;
@@ -119,9 +169,17 @@ class SyncService extends ChangeNotifier {
     _set(SyncStatus.syncing, 'Eşitleniyor…');
     try {
       final user = auth.currentUser ?? await auth.signInAnonymously();
-      if (kDebugMode) debugPrint('[sync] signed in uid=${user.uid} anonymous=${user.isAnonymous}');
+      if (kDebugMode) {
+        debugPrint(
+          '[sync] signed in uid=${user.uid} anonymous=${user.isAnonymous}',
+        );
+      }
       final merge = ProgressMerge(PlayerProgress.currentLevelSigs);
-      final merged = await repo.mergeAndSave(user.uid, progress.exportCloudProgress(), merge.merge);
+      final merged = await repo.mergeAndSave(
+        user.uid,
+        progress.exportCloudProgress(),
+        merge.merge,
+      );
       _applying = true;
       try {
         progress.applyCloudProgress(merged);
@@ -133,7 +191,10 @@ class SyncService extends ChangeNotifier {
       return SyncResult.synced;
     } on TransientCloudError catch (e) {
       outbox.recordFailure(_now().millisecondsSinceEpoch, e.message);
-      _set(SyncStatus.offline, 'Çevrimdışı — ilerleme cihazda saklanıyor, sonra tekrar denenecek');
+      _set(
+        SyncStatus.offline,
+        'Çevrimdışı — ilerleme cihazda saklanıyor, sonra tekrar denenecek',
+      );
       _scheduleRetry();
       return SyncResult.offline;
     } catch (e) {
@@ -148,7 +209,8 @@ class SyncService extends ChangeNotifier {
           if (kDebugMode) debugPrint('[sync] account check failed: $re');
         }
         if (replaced != null) {
-          accountNotice = 'Önceki misafir hesabın artık geçerli değil; yeni bir misafir hesap açıldı. '
+          accountNotice =
+              'Önceki misafir hesabın artık geçerli değil; yeni bir misafir hesap açıldı. '
               'Bu cihazdaki ilerlemen korundu ve yeni hesaba yüklendi.';
           _running = false;
           _recovering = true;
@@ -168,10 +230,123 @@ class SyncService extends ChangeNotifier {
     }
   }
 
+  /// Permanently removes the current anonymous account after the client-owned
+  /// progress documents receive a server acknowledgement. The intent is
+  /// persisted in [SyncOutbox] so an app restart cannot re-upload the old
+  /// local snapshot after a partial failure.
+  Future<AccountDeletionResult> deleteAccountAndData() async {
+    if (_deletionBusy) {
+      return const AccountDeletionResult(
+        AccountDeletionStatus.failed,
+        'Silme işlemi zaten devam ediyor.',
+      );
+    }
+    final auth = _auth;
+    final backend = _deletionRepository;
+    final user = auth?.currentUser;
+    if (auth == null || backend == null || user == null) {
+      return const AccountDeletionResult(
+        AccountDeletionStatus.unavailable,
+        'Bulut hesabı bu derlemede hazır değil; hesap silme destek kanalı gerekir.',
+      );
+    }
+
+    _deletionBusy = true;
+    _deletionPaused = true;
+    _timer?.cancel();
+    await outbox.beginDeletion();
+    final waitDeadline = _now().add(const Duration(seconds: 10));
+    while (_running && _now().isBefore(waitDeadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    if (_running) {
+      _deletionBusy = false;
+      return const AccountDeletionResult(
+        AccountDeletionStatus.failed,
+        'Devam eden eşitleme zaman aşımına uğradı. Verileriniz silinmiş kabul edilmez; tekrar deneyin.',
+      );
+    }
+
+    var cloudCleared = outbox.deletionCloudCleared;
+    var authDeleted = false;
+    try {
+      if (!cloudCleared) {
+        await backend.deleteOwnedProgress(user.uid);
+        await outbox.markDeletionCloudCleared();
+        cloudCleared = true;
+      }
+      await auth.deleteAccount();
+      if (auth.currentUser != null) {
+        throw const PermanentCloudError('auth/delete-not-confirmed');
+      }
+      authDeleted = true;
+      await progress.resetAll();
+      await outbox.clearDeletion();
+      _auth = null;
+      _repo = null;
+      _deletionRepository = null;
+      _deletionPaused = false;
+      _deletionBusy = false;
+      _set(SyncStatus.notConfigured, 'Hesap ve bulut ilerlemesi silindi');
+      return const AccountDeletionResult(
+        AccountDeletionStatus.deleted,
+        'Hesap ve bulut ilerlemesi silindi.',
+      );
+    } on PermanentCloudError catch (e) {
+      _deletionBusy = false;
+      final blocked =
+          e.message.contains('server-owned-data') ||
+          e.message.contains('permission-denied');
+      // Keep the persisted pause when cloud data was already removed. Local
+      // data must never be uploaded again after a partial/unknown deletion.
+      return AccountDeletionResult(
+        authDeleted
+            ? AccountDeletionStatus.partiallyDeleted
+            : blocked
+            ? AccountDeletionStatus.blocked
+            : AccountDeletionStatus.failed,
+        authDeleted
+            ? 'Hesap silindi ancak yerel kayıt temizlenemedi; uygulamayı açık tutup tekrar deneyin.'
+            : blocked
+            ? 'Bulut verilerinin bir bölümü bu istemci tarafından silinemiyor. Verileriniz silinmiş kabul edilmez; Destek üzerinden silme talebi gerekir.'
+            : 'Silme tamamlanamadı. Verileriniz silinmiş kabul edilmez; bağlantıyı kontrol edip tekrar deneyin.',
+      );
+    } on TransientCloudError {
+      _deletionBusy = false;
+      return const AccountDeletionResult(
+        AccountDeletionStatus.failed,
+        'Ağ bağlantısı nedeniyle silme tamamlanamadı. Verileriniz silinmiş kabul edilmez.',
+      );
+    } catch (_) {
+      _deletionBusy = false;
+      return AccountDeletionResult(
+        authDeleted
+            ? AccountDeletionStatus.partiallyDeleted
+            : AccountDeletionStatus.failed,
+        authDeleted
+            ? 'Hesap silindi ancak yerel kayıt temizlenemedi; tekrar deneyin.'
+            : 'Silme tamamlanamadı. Verileriniz silinmiş kabul edilmez; tekrar deneyin.',
+      );
+    }
+  }
+
+  /// Cancels a pending deletion only before server progress documents were
+  /// removed. Once deletion has started on the server, retry is the only safe
+  /// option.
+  Future<bool> cancelPendingAccountDeletion() async {
+    if (!_deletionPaused || outbox.deletionCloudCleared) return false;
+    await outbox.clearDeletion();
+    _deletionPaused = false;
+    return true;
+  }
+
   void _scheduleRetry() {
     if (!autoSync) return;
     _timer?.cancel();
-    _timer = Timer(SyncOutbox.backoff(outbox.consecutiveFailures), () => syncNow());
+    _timer = Timer(
+      SyncOutbox.backoff(outbox.consecutiveFailures),
+      () => syncNow(),
+    );
   }
 
   @override

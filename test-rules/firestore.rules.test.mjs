@@ -73,9 +73,17 @@ test('invalid progress is rejected', async () => {
   await assertFails(setDoc(doc(db('alice'), 'users/alice/progress/other'), progress()));
 });
 
-test('progress cannot be deleted', async () => {
+test('owner can delete own progress, but not another player\'s', async () => {
   await assertSucceeds(setDoc(progressDoc('alice'), progress()));
-  await assertFails(deleteDoc(progressDoc('alice')));
+  await assertSucceeds(deleteDoc(progressDoc('alice')));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users/alice/progress/legacy'), progress());
+  });
+  await assertSucceeds(deleteDoc(doc(db('alice'), 'users/alice/progress/legacy')));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users/alice/progress/main'), progress());
+  });
+  await assertFails(deleteDoc(doc(db('bob'), 'users/alice/progress/main')));
 });
 
 test('economy and purchases are read-only for the player', async () => {
@@ -88,6 +96,8 @@ test('economy and purchases are read-only for the player', async () => {
   await assertFails(setDoc(doc(db('alice'), 'users/alice/economy/state'), { coins: 1 }));
   await assertFails(setDoc(doc(db('alice'), 'users/alice/purchases/p2'), { sku: 'free' }));
   await assertFails(getDoc(doc(db('bob'), 'users/alice/economy/state')));
+  await assertFails(deleteDoc(doc(db('alice'), 'users/alice/economy/state')));
+  await assertFails(deleteDoc(doc(db('alice'), 'users/alice/purchases/p1')));
 });
 
 test('profile and unknown collections are closed', async () => {
