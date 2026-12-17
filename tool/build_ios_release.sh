@@ -107,10 +107,15 @@ fail() { echo "DOĞRULAMA HATASI: $*" >&2; exit 9; }
 [[ "$(info CFBundleVersion)" == "$build_number" ]] || fail "build numarası"
 [[ "$(info GADApplicationIdentifier)" == "$admob_app_id" ]] || fail "AdMob App ID"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' "$app/GoogleService-Info.plist")" == ball-sort-party-prod ]] || fail "gömülü Firebase plist PROD değil"
-if strings -a "$app/Frameworks/App.framework/App" | grep -q 'ca-app-pub-3940256099942544/'; then
-  echo "UYARI: Dart derlemesi Google örnek birim sabitlerini içeriyor (AdConfig'de tanımlı; üretimde seçilmez)."
+# Capture once: `strings | grep -q` under pipefail fails on SIGPIPE.
+strings -a "$app/Frameworks/App.framework/App" > "$work/app-strings.txt"
+for id in "$banner" "$coins" "$life" "$rescue"; do
+  grep -qF "$id" "$work/app-strings.txt" || fail "üretim reklam birimi derlemede yok: $id"
+done
+if grep -qF 'ca-app-pub-3940256099942544/' "$work/app-strings.txt"; then
+  echo "BİLGİ: Dart derlemesi Google örnek birim sabitlerini içeriyor (AdConfig'de tanımlı; APP_ENV=prod iken seçilmez)."
 fi
-strings -a "$app/Frameworks/App.framework/App" | grep -q "$banner" || fail "üretim banner birimi derlemede yok"
+grep -qxF "$commit" "$work/app-strings.txt" || fail "derlemedeki commit kimliği $commit değil"
 codesign -d --entitlements :- "$app" > "$work/ent.plist" 2>/dev/null
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$work/ent.plist")" == production ]] || fail "App Attest"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :get-task-allow' "$work/ent.plist" 2>/dev/null || echo false)" == false ]] || fail "get-task-allow (debug imzası)"
