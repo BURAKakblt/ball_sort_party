@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../build_identity.dart';
+
 /// Build-time advertising and public-link configuration.
 ///
 /// Debug/profile builds deliberately use Google's documented sample units. A
@@ -16,58 +18,94 @@ class AdConfig {
     required this.testDeviceIds,
   });
 
-  factory AdConfig.fromEnvironment() {
-    const requested = String.fromEnvironment('APP_ENV', defaultValue: 'dev');
-    const adsDisabled = String.fromEnvironment('ADS_DISABLED') == '1';
-    const prodBanner = String.fromEnvironment('ADMOB_BANNER_UNIT_ID');
-    const prodCoins = String.fromEnvironment('ADMOB_REWARDED_COINS_UNIT_ID');
-    const prodLife = String.fromEnvironment('ADMOB_REWARDED_LIFE_UNIT_ID');
-    const prodRescue = String.fromEnvironment('ADMOB_REWARDED_RESCUE_UNIT_ID');
-    const devices = String.fromEnvironment('ADMOB_TEST_DEVICE_IDS');
-    final production = requested == 'prod';
+  factory AdConfig.fromEnvironment() => resolve(
+    appEnv: const String.fromEnvironment('APP_ENV', defaultValue: 'dev'),
+    adEnv: const String.fromEnvironment('AD_ENV'),
+    adsDisabled: const String.fromEnvironment('ADS_DISABLED') == '1',
+    releaseBuild: kReleaseMode,
+    isolatedTestApp: BuildIdentity.isIsolatedTestApp,
+    ios: defaultTargetPlatform == TargetPlatform.iOS,
+    prodBanner: const String.fromEnvironment('ADMOB_BANNER_UNIT_ID'),
+    prodCoins: const String.fromEnvironment('ADMOB_REWARDED_COINS_UNIT_ID'),
+    prodLife: const String.fromEnvironment('ADMOB_REWARDED_LIFE_UNIT_ID'),
+    prodRescue: const String.fromEnvironment('ADMOB_REWARDED_RESCUE_UNIT_ID'),
+    testDevices: const String.fromEnvironment('ADMOB_TEST_DEVICE_IDS'),
+  );
 
-    if (adsDisabled) return AdConfig.disabled;
-
-    // Never select Google test IDs in a release artifact.
-    if (kReleaseMode && !production) {
-      return const AdConfig._(
-        environment: AdEnvironment.unconfigured,
-        bannerUnitId: null,
-        rewardedCoinsUnitId: null,
-        rewardedLifeUnitId: null,
-        rewardedRescueUnitId: null,
-        testDeviceIds: [],
-      );
+  /// Pure selection logic behind [fromEnvironment], testable for every build
+  /// flavour. Rules:
+  /// - `ADS_DISABLED=1` always wins.
+  /// - `AD_ENV=test` selects Google's sample units; in a release artifact only
+  ///   the isolated test app (`com.ballsortparty.ballSortParty.test`) may use
+  ///   it, independent of `APP_ENV`/`FIREBASE_ENV`.
+  /// - Other release builds need `APP_ENV=prod` plus all four production
+  ///   units; sample units are never accepted as production units.
+  /// - Debug/profile builds default to the sample units.
+  static AdConfig resolve({
+    required String appEnv,
+    required String adEnv,
+    required bool adsDisabled,
+    required bool releaseBuild,
+    required bool isolatedTestApp,
+    required bool ios,
+    String prodBanner = '',
+    String prodCoins = '',
+    String prodLife = '',
+    String prodRescue = '',
+    String testDevices = '',
+  }) {
+    if (adsDisabled) return disabled;
+    if (adEnv.isNotEmpty && adEnv != 'test') return disabled;
+    final devices = testDevices
+        .split(',')
+        .map((v) => v.trim())
+        .where((v) => v.isNotEmpty)
+        .toList(growable: false);
+    if (adEnv == 'test') {
+      // A release artifact other than the isolated test app must never
+      // request sample ads (e.g. a mistyped production archive command).
+      if (releaseBuild && !isolatedTestApp) return disabled;
+      return _sample(ios, devices);
     }
-    if (production) {
-      final hasProductionIds =
-          prodBanner.isNotEmpty &&
-          prodCoins.isNotEmpty &&
-          prodLife.isNotEmpty &&
-          prodRescue.isNotEmpty;
+    if (appEnv == 'prod') {
+      final ids = [prodBanner, prodCoins, prodLife, prodRescue];
+      final valid = ids.every((id) => id.isNotEmpty && !isSampleUnit(id));
+      if (!valid) return disabled;
       return AdConfig._(
-        environment: hasProductionIds
-            ? AdEnvironment.production
-            : AdEnvironment.unconfigured,
-        bannerUnitId: prodBanner.isEmpty ? null : prodBanner,
-        rewardedCoinsUnitId: prodCoins.isEmpty ? null : prodCoins,
-        rewardedLifeUnitId: prodLife.isEmpty ? null : prodLife,
-        rewardedRescueUnitId: prodRescue.isEmpty ? null : prodRescue,
-        testDeviceIds: devices
-            .split(',')
-            .map((v) => v.trim())
-            .where((v) => v.isNotEmpty)
-            .toList(growable: false),
+        environment: AdEnvironment.production,
+        bannerUnitId: prodBanner,
+        rewardedCoinsUnitId: prodCoins,
+        rewardedLifeUnitId: prodLife,
+        rewardedRescueUnitId: prodRescue,
+        testDeviceIds: devices,
       );
     }
-    return const AdConfig._(
+    // Never select Google sample IDs in a release artifact by default.
+    if (releaseBuild) return disabled;
+    return _sample(ios, devices);
+  }
+
+  /// Google's publisher ID for its documented sample App IDs and ad units.
+  static const samplePublisher = 'ca-app-pub-3940256099942544';
+
+  static bool isSampleUnit(String id) => id.startsWith(samplePublisher);
+
+  /// Official sample units. iOS and Android use different unit IDs; an
+  /// Android unit requested by the iOS SDK never fills.
+  static const iosSampleBanner = 'ca-app-pub-3940256099942544/2934735716';
+  static const iosSampleRewarded = 'ca-app-pub-3940256099942544/1712485313';
+  static const androidSampleBanner = 'ca-app-pub-3940256099942544/6300978111';
+  static const androidSampleRewarded = 'ca-app-pub-3940256099942544/5224354917';
+
+  static AdConfig _sample(bool ios, List<String> devices) {
+    final rewarded = ios ? iosSampleRewarded : androidSampleRewarded;
+    return AdConfig._(
       environment: AdEnvironment.development,
-      // Official Google sample ad unit IDs. They must never be used in PROD.
-      bannerUnitId: 'ca-app-pub-3940256099942544/6300978111',
-      rewardedCoinsUnitId: 'ca-app-pub-3940256099942544/5224354917',
-      rewardedLifeUnitId: 'ca-app-pub-3940256099942544/5224354917',
-      rewardedRescueUnitId: 'ca-app-pub-3940256099942544/5224354917',
-      testDeviceIds: [],
+      bannerUnitId: ios ? iosSampleBanner : androidSampleBanner,
+      rewardedCoinsUnitId: rewarded,
+      rewardedLifeUnitId: rewarded,
+      rewardedRescueUnitId: rewarded,
+      testDeviceIds: devices,
     );
   }
 

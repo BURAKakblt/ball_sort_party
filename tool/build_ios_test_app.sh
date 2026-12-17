@@ -12,6 +12,19 @@ test_display_name="Ball Sort Party Test"
 team_id="M8ZPWR5P7D"
 device_id="${IOS_TEST_DEVICE_ID:-}"
 test_plist="${TEST_FIREBASE_PLIST:-}"
+# TEST_ADS=1 enables Google's official sample ads in this isolated build only.
+# Production AdMob IDs are never passed; the Xcode guard rejects this mode for
+# any other bundle ID.
+test_ads="${TEST_ADS:-0}"
+if [[ "$test_ads" == "1" ]]; then
+  ads_disabled=0
+  build_env=isolated-ad-test
+  ad_env_define=(--dart-define=AD_ENV=test)
+else
+  ads_disabled=1
+  build_env=technical-beta
+  ad_env_define=()
+fi
 
 if [[ -z "$test_plist" || ! -f "$test_plist" ]]; then
   echo "TEST_FIREBASE_PLIST, test uygulamasının GoogleService-Info.plist yolunu göstermelidir." >&2
@@ -56,7 +69,7 @@ cd "$repo_root"
 defines=(
   --dart-define=APP_ENV=prod
   --dart-define=FIREBASE_ENV=prod
-  --dart-define=ADS_DISABLED=1
+  --dart-define=ADS_DISABLED="$ads_disabled"
   --dart-define=BSP_TEST_APP=1
   --dart-define=BSP_TEST_BUNDLE_ID="$test_bundle_id"
   --dart-define=FIREBASE_PROD_API_KEY="$api_key"
@@ -65,6 +78,8 @@ defines=(
   --dart-define=FIREBASE_PROD_PROJECT_ID="$project_id"
   --dart-define=FIREBASE_PROD_STORAGE_BUCKET="$storage_bucket"
   --dart-define=FIREBASE_PROD_IOS_BUNDLE_ID="$plist_bundle_id"
+  --dart-define=BSP_GIT_COMMIT="$(git rev-parse --short HEAD)"
+  ${ad_env_define[@]+"${ad_env_define[@]}"}
 )
 
 # Generate Flutter's release artifacts with the isolated PROD options. The
@@ -88,7 +103,7 @@ xcode_args=(
   INFOPLIST_KEY_CFBundleDisplayName="$test_display_name"
   DEVELOPMENT_TEAM="$team_id"
   CODE_SIGN_STYLE=Automatic
-  BSP_BUILD_ENV=technical-beta
+  BSP_BUILD_ENV="$build_env"
   FIREBASE_ENV=prod
   FIREBASE_PROD_CONFIGURED=1
   FIREBASE_PROD_APP_ID="$firebase_app_id"
@@ -96,7 +111,7 @@ xcode_args=(
   FIREBASE_PROD_PROJECT_ID="$project_id"
   FIREBASE_PROD_STORAGE_BUCKET="$storage_bucket"
   FIREBASE_PROD_IOS_BUNDLE_ID="$plist_bundle_id"
-  ADS_DISABLED=1
+  ADS_DISABLED="$ads_disabled"
   ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511
   CONFIGURATION_BUILD_DIR="$configuration_dir"
 )
@@ -139,4 +154,5 @@ echo "TEST_FIREBASE_PROJECT=$embedded_project"
 echo "TEST_FIREBASE_APP_ID=$embedded_app_id"
 echo "TEST_APP_IDENTIFIER=$app_identifier"
 echo "TEST_APP_ATTEST=$attest_environment"
-echo "TEST_ADS_DISABLED=1"
+echo "TEST_ADS_DISABLED=$ads_disabled"
+echo "TEST_AD_ENV=$([[ "$test_ads" == "1" ]] && echo google-sample || echo disabled)"

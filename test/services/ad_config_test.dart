@@ -106,11 +106,166 @@ void main() {
 
     final config = AdConfig.fromEnvironment();
     expect(config.environment, AdEnvironment.development);
-    expect(config.bannerUnitId, 'ca-app-pub-3940256099942544/6300978111');
-    expect(config.rewardedUnitId, 'ca-app-pub-3940256099942544/5224354917');
-    expect(config.rewardedUnitIdFor('coins50'), config.rewardedUnitId);
-    expect(config.rewardedUnitIdFor('extraLife'), config.rewardedUnitId);
-    expect(config.rewardedUnitIdFor('rescue'), config.rewardedUnitId);
+    expect(AdConfig.isSampleUnit(config.bannerUnitId!), isTrue);
+    for (final placement in ['coins50', 'extraLife', 'rescue']) {
+      expect(
+        AdConfig.isSampleUnit(config.rewardedUnitIdFor(placement)!),
+        isTrue,
+      );
+    }
+  });
+
+  group('AdConfig.resolve', () {
+    AdConfig resolve({
+      String appEnv = 'dev',
+      String adEnv = '',
+      bool adsDisabled = false,
+      bool release = false,
+      bool testApp = false,
+      bool ios = true,
+      String prod = '',
+    }) => AdConfig.resolve(
+      appEnv: appEnv,
+      adEnv: adEnv,
+      adsDisabled: adsDisabled,
+      releaseBuild: release,
+      isolatedTestApp: testApp,
+      ios: ios,
+      prodBanner: prod.isEmpty ? '' : '$prod/1',
+      prodCoins: prod.isEmpty ? '' : '$prod/2',
+      prodLife: prod.isEmpty ? '' : '$prod/3',
+      prodRescue: prod.isEmpty ? '' : '$prod/4',
+    );
+
+    const realPublisher = 'ca-app-pub-6834002812730182';
+
+    test('iOS uses the official iOS sample units (not the Android ones)', () {
+      final c = resolve();
+      expect(c.bannerUnitId, 'ca-app-pub-3940256099942544/2934735716');
+      expect(
+        c.rewardedUnitIdFor('coins50'),
+        'ca-app-pub-3940256099942544/1712485313',
+      );
+      expect(
+        c.rewardedUnitIdFor('extraLife'),
+        'ca-app-pub-3940256099942544/1712485313',
+      );
+      expect(
+        c.rewardedUnitIdFor('rescue'),
+        'ca-app-pub-3940256099942544/1712485313',
+      );
+    });
+
+    test('Android keeps the Android sample units', () {
+      final c = resolve(ios: false);
+      expect(c.bannerUnitId, 'ca-app-pub-3940256099942544/6300978111');
+      expect(c.rewardedUnitId, 'ca-app-pub-3940256099942544/5224354917');
+    });
+
+    test('ADS_DISABLED=1 always wins', () {
+      expect(resolve(adsDisabled: true).enabled, isFalse);
+      expect(
+        resolve(
+          adsDisabled: true,
+          adEnv: 'test',
+          release: true,
+          testApp: true,
+        ).enabled,
+        isFalse,
+      );
+      expect(
+        resolve(adsDisabled: true, appEnv: 'prod', prod: realPublisher).enabled,
+        isFalse,
+      );
+    });
+
+    test('a release build never defaults to sample ads', () {
+      expect(resolve(release: true).enabled, isFalse);
+      expect(
+        resolve(release: true, appEnv: 'prod').enabled,
+        isFalse,
+        reason: 'no prod IDs',
+      );
+    });
+
+    test('AD_ENV=test works in release only for the isolated test app', () {
+      final testApp = resolve(
+        release: true,
+        testApp: true,
+        adEnv: 'test',
+        appEnv: 'prod',
+      );
+      expect(testApp.environment, AdEnvironment.development);
+      expect(testApp.bannerUnitId, AdConfig.iosSampleBanner);
+      expect(
+        resolve(
+          release: true,
+          adEnv: 'test',
+          appEnv: 'prod',
+          prod: realPublisher,
+        ).enabled,
+        isFalse,
+        reason: 'the store app must not request sample ads',
+      );
+    });
+
+    test('AD_ENV=test is independent of APP_ENV/FIREBASE_ENV and never mixes in prod units', () {
+      final c = resolve(
+        release: true,
+        testApp: true,
+        adEnv: 'test',
+        appEnv: 'prod',
+        prod: realPublisher,
+      );
+      for (final id in [
+        c.bannerUnitId,
+        ...['coins50', 'extraLife', 'rescue'].map(c.rewardedUnitIdFor),
+      ]) {
+        expect(AdConfig.isSampleUnit(id!), isTrue, reason: id);
+      }
+    });
+
+    test('an unknown AD_ENV disables ads instead of guessing', () {
+      expect(resolve(adEnv: 'tset').enabled, isFalse);
+    });
+
+    test(
+      'production requires all four real units and rejects sample units',
+      () {
+        final ok = resolve(release: true, appEnv: 'prod', prod: realPublisher);
+        expect(ok.environment, AdEnvironment.production);
+        expect(ok.rewardedUnitIdFor('rescue'), '$realPublisher/4');
+        expect(
+          resolve(
+            release: true,
+            appEnv: 'prod',
+            prod: AdConfig.samplePublisher,
+          ).enabled,
+          isFalse,
+        );
+      },
+    );
+  });
+
+  test('test app build script enables only Google sample ads, never prod', () {
+    final script = File('tool/build_ios_test_app.sh').readAsStringSync();
+    expect(script, contains('--dart-define=AD_ENV=test'));
+    expect(script, contains('ca-app-pub-3940256099942544~1458002511'));
+    expect(script, isNot(contains('6834002812730182')));
+  });
+
+  test('Info.plist carries Google SKAdNetwork identifiers', () {
+    final plist = File('ios/Runner/Info.plist').readAsStringSync();
+    expect(plist, contains('<key>SKAdNetworkItems</key>'));
+    expect(plist, contains('cstr6suwn9.skadnetwork'));
+    expect(RegExp(r'\.skadnetwork</string>').allMatches(plist).length, 50);
+  });
+
+  test('Xcode release guard allows sample App ID only for the test bundle', () {
+    final project = File('ios/Runner.xcodeproj/project.pbxproj')
+        .readAsStringSync();
+    expect(project, contains('isolated-ad-test'));
+    expect(project, contains('com.ballsortparty.ballSortParty.test'));
   });
 
   test('production dart-defines select every supplied unit separately', () {
