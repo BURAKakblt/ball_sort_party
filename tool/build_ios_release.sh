@@ -115,12 +115,20 @@ done
 if grep -qF 'ca-app-pub-3940256099942544/' "$work/app-strings.txt"; then
   echo "BİLGİ: Dart derlemesi Google örnek birim sabitlerini içeriyor (AdConfig'de tanımlı; APP_ENV=prod iken seçilmez)."
 fi
-codesign -d --entitlements :- "$app" > "$work/ent.plist" 2>/dev/null
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$work/ent.plist")" == production ]] || fail "App Attest"
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :get-task-allow' "$work/ent.plist" 2>/dev/null || echo false)" == false ]] || fail "get-task-allow (debug imzası)"
-signer="$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
-[[ "$signer" == "Apple Distribution: "* ]] || fail "imza: $signer"
+# The archive is development-signed; export re-signs for the App Store. Check
+# the signature that will actually be uploaded: the exported IPA's.
 ipa="$(ls "$out"/ipa/*.ipa)"
+mkdir -p "$work/ipa"
+unzip -q "$ipa" -d "$work/ipa"
+signed_app="$work/ipa/Payload/Runner.app"
+codesign --verify --deep --strict "$signed_app" || fail "IPA imzası doğrulanamadı"
+codesign -d --entitlements :- "$signed_app" > "$work/ent.plist" 2>/dev/null
+ent() { /usr/libexec/PlistBuddy -c "Print :$1" "$work/ent.plist" 2>/dev/null || true; }
+[[ "$(ent application-identifier)" == "$team_id.$bundle_id" ]] || fail "application-identifier"
+[[ "$(ent com.apple.developer.devicecheck.appattest-environment)" == production ]] || fail "App Attest"
+[[ "$(ent get-task-allow)" == false ]] || fail "get-task-allow (debug imzası)"
+signer="$(codesign -dvv "$signed_app" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+[[ "$signer" == "Apple Distribution: "* ]] || fail "imza: $signer"
 
 echo "RELEASE_IPA=$ipa"
 echo "RELEASE_COMMIT=$commit"
