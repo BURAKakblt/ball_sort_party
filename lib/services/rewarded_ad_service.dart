@@ -238,6 +238,7 @@ class GoogleRewardedAdService extends RewardedAdService
   final Set<AdPlacement> _presentationUncertain = {};
   final Set<AdPlacement> _nativeShowing = {};
   final Map<AdPlacement, Timer> _presentationRecoveryTimers = {};
+  Future<void>? _loadAllInFlight;
   bool _online = false;
   bool _started = false;
 
@@ -366,7 +367,21 @@ class GoogleRewardedAdService extends RewardedAdService
   bool _canLoad(AdPlacement placement) =>
       _canUseLocal(placement) || economy.canUseServerVerifiedAds;
 
-  Future<void> _loadAll() async {
+  Future<void> _loadAll() {
+    final inFlight = _loadAllInFlight;
+    if (inFlight != null) return inFlight;
+    final future = _loadAllImpl();
+    late final Future<void> wrapped;
+    wrapped = future.whenComplete(() {
+      if (identical(_loadAllInFlight, wrapped)) {
+        _loadAllInFlight = null;
+      }
+    });
+    _loadAllInFlight = wrapped;
+    return wrapped;
+  }
+
+  Future<void> _loadAllImpl() async {
     if (!_online || !runtime.config.enabled || !runtime.consent.canRequestAds) {
       return;
     }
@@ -376,8 +391,25 @@ class GoogleRewardedAdService extends RewardedAdService
       _scheduleLocalRetry();
       return;
     }
-    for (final placement in AdPlacement.values) {
-      if (!_ads.containsKey(placement) && _canLoad(placement)) {
+    final pending = AdPlacement.values
+        .where(
+          (placement) => !_ads.containsKey(placement) && _canLoad(placement),
+        )
+        .toList(growable: false);
+    // Google's iOS sample configuration intentionally uses one rewarded unit
+    // ID for all local placements. Keep those loads serialized so the native
+    // SDK cannot be asked to create several same-unit fullscreen objects at
+    // once. Production placements have distinct IDs and retain the faster
+    // parallel preloading behavior.
+    final ids = pending
+        .map((placement) => runtime.config.rewardedUnitIdFor(placement.name))
+        .whereType<String>();
+    if (shouldSerializeRewardedLoads(ids)) {
+      for (final placement in pending) {
+        await _load(placement);
+      }
+    } else {
+      for (final placement in pending) {
         unawaited(_load(placement));
       }
     }
@@ -647,51 +679,58 @@ class GoogleRewardedAdService extends RewardedAdService
       _markPresentationUncertain(lifecycle);
     });
 
-    Future<void> invokeNativeShow() async {
-      try {
-        await loaded.ad.show(
-          onUserEarnedReward: (_, _) {
-            if (!_isActive(lifecycle)) return;
-            lifecycle.markEarned();
-            _recordShowEvent(
-              placement,
-              'reward earned',
-              lifecycle,
-              state: 'showing',
-            );
-          },
-        );
-        if (_isActive(lifecycle)) {
+    try {
+      // Start the native call directly, like the verified isolated probe, but
+      // do not block the lifecycle on the plugin channel Future. The iOS
+      // plugin normally returns that Future immediately; if it never returns,
+      // the opening watchdog must still release the caller safely.
+      final showFuture = loaded.ad.show(
+        onUserEarnedReward: (_, _) {
+          if (!_isActive(lifecycle)) return;
+          lifecycle.markEarned();
           _recordShowEvent(
             placement,
-            'show Future returned',
+            'reward earned',
             lifecycle,
-            state: 'presenting',
+            state: 'showing',
           );
-        }
-      } catch (error) {
-        if (!_isActive(lifecycle)) return;
-        lifecycle.markFailed();
-        _recordShowEvent(
-          placement,
-          'show Future failed',
-          lifecycle,
-          state: 'failed',
-          message: '$error',
-        );
-        if (!lifecycle.terminalCompleted) {
-          lifecycle.terminalCompleted = true;
-          if (!lifecycle.openedOrTerminal.isCompleted) {
-            lifecycle.openedOrTerminal.complete(false);
-          }
-          lifecycle.terminal.complete(false);
-          _finishShow(lifecycle, state: 'failed');
-        }
-      }
-    }
-
-    try {
-      unawaited(invokeNativeShow());
+        },
+      );
+      unawaited(
+        showFuture.then<void>(
+          (_) {
+            if (_isActive(lifecycle)) {
+              _recordShowEvent(
+                placement,
+                'show Future returned',
+                lifecycle,
+                state: 'presenting',
+              );
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            if (!_isActive(lifecycle)) return;
+            lifecycle.markFailed();
+            _recordShowEvent(
+              placement,
+              'show Future failed',
+              lifecycle,
+              state: 'failed',
+              message: '$error',
+            );
+            if (!lifecycle.terminalCompleted) {
+              lifecycle.terminalCompleted = true;
+              if (!lifecycle.openedOrTerminal.isCompleted) {
+                lifecycle.openedOrTerminal.complete(false);
+              }
+              if (!lifecycle.terminal.isCompleted) {
+                lifecycle.terminal.complete(false);
+              }
+              _finishShow(lifecycle, state: 'failed');
+            }
+          },
+        ),
+      );
       final opened = await lifecycle.openedOrTerminal.future;
       if (!opened || lifecycle.timedOut) return result;
       final sdkConfirmed = await lifecycle.terminal.future;
@@ -706,7 +745,27 @@ class GoogleRewardedAdService extends RewardedAdService
           ? AdResult.completed
           : AdResult.notCompleted;
       return result;
-    } catch (_) {
+    } catch (error) {
+      if (_isActive(lifecycle)) {
+        lifecycle.markFailed();
+        _recordShowEvent(
+          placement,
+          'show Future failed',
+          lifecycle,
+          state: 'failed',
+          message: '$error',
+        );
+        if (!lifecycle.terminalCompleted) {
+          lifecycle.terminalCompleted = true;
+          if (!lifecycle.openedOrTerminal.isCompleted) {
+            lifecycle.openedOrTerminal.complete(false);
+          }
+          if (!lifecycle.terminal.isCompleted) {
+            lifecycle.terminal.complete(false);
+          }
+          _finishShow(lifecycle, state: 'failed');
+        }
+      }
       result = AdResult.notCompleted;
       return result;
     } finally {
@@ -893,3 +952,9 @@ String formatAdDuration(Duration duration) {
   final rest = seconds % 60;
   return '${minutes.toString().padLeft(2, '0')}:${rest.toString().padLeft(2, '0')}';
 }
+
+/// Same-unit rewarded objects are serialized because the iOS sample setup
+/// intentionally maps all local placements to one official test unit. A
+/// production configuration with distinct IDs can preload in parallel.
+bool shouldSerializeRewardedLoads(Iterable<String> unitIds) =>
+    unitIds.toSet().length <= 1;
