@@ -34,25 +34,28 @@ void main() {
       expect(await result, isFalse);
     });
 
-    test('a lost dismiss callback falls back to the SDK earned flag', () async {
-      const safety = Duration(milliseconds: 30);
-      expect(
-        await rewardOutcome(
-          Completer<bool>().future,
-          () => true,
-          safety: safety,
-        ),
-        isTrue,
-      );
-      expect(
-        await rewardOutcome(
-          Completer<bool>().future,
-          () => false,
-          safety: safety,
-        ),
-        isFalse,
-      );
-    });
+    test(
+      'a missing dismiss callback never creates a reward on timeout',
+      () async {
+        const safety = Duration(milliseconds: 30);
+        expect(
+          await rewardOutcome(
+            Completer<bool>().future,
+            () => true,
+            safety: safety,
+          ),
+          isFalse,
+        );
+        expect(
+          await rewardOutcome(
+            Completer<bool>().future,
+            () => false,
+            safety: safety,
+          ),
+          isFalse,
+        );
+      },
+    );
 
     test('a duplicated dismiss callback resolves once', () async {
       final closed = Completer<bool>();
@@ -79,6 +82,34 @@ void main() {
   test('cooldown labels use a live mm:ss representation', () {
     expect(formatAdDuration(const Duration(minutes: 1, seconds: 45)), '01:45');
     expect(formatAdDuration(const Duration(seconds: 1)), '00:01');
+  });
+
+  test('native lifecycle rewards only after open, earn and dismiss', () {
+    final lifecycle = RewardedShowLifecycle(
+      placement: AdPlacement.coins50,
+      startedAt: DateTime.now(),
+    );
+    expect(lifecycle.state, 'presenting');
+    expect(lifecycle.rewardEligible, isFalse);
+    lifecycle.markOpened();
+    lifecycle.markEarned();
+    expect(lifecycle.state, 'showing');
+    expect(lifecycle.rewardEligible, isFalse);
+    lifecycle.markDismissed();
+    expect(lifecycle.state, 'dismissed');
+    expect(lifecycle.rewardEligible, isTrue);
+  });
+
+  test('native timeout and failed presentation never become rewardable', () {
+    final lifecycle = RewardedShowLifecycle(
+      placement: AdPlacement.coins50,
+      startedAt: DateTime.now(),
+    );
+    lifecycle.markOpened();
+    lifecycle.markEarned();
+    lifecycle.markTimedOut();
+    expect(lifecycle.state, 'failed');
+    expect(lifecycle.rewardEligible, isFalse);
   });
 
   test('a disabled config never starts the SDK or asks for consent', () async {

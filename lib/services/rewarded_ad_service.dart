@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../economy/economy_backend.dart';
@@ -29,6 +29,8 @@ class RewardedAdStatus {
     required this.remainingDailyRewards,
     required this.cooldownRemaining,
     required this.disabledReason,
+    required this.showState,
+    required this.showElapsed,
     this.lastLoad,
     this.lastShow,
   });
@@ -41,6 +43,8 @@ class RewardedAdStatus {
   final int remainingDailyRewards;
   final Duration? cooldownRemaining;
   final String disabledReason;
+  final String showState;
+  final Duration? showElapsed;
   final AdLoadEvent? lastLoad;
   final AdShowEvent? lastShow;
 }
@@ -68,6 +72,8 @@ abstract class RewardedAdService extends ChangeNotifier {
     remainingDailyRewards: remainingDailyRewards(placement),
     cooldownRemaining: cooldownRemaining(placement),
     disabledReason: disabledReason(placement),
+    showState: 'ready',
+    showElapsed: null,
   );
 }
 
@@ -81,19 +87,27 @@ class UnavailableRewardedAdService extends RewardedAdService {
 
 /// How long a presented rewarded ad may stay open before the service stops
 /// waiting for its dismiss callback. Real rewarded creatives (30 s video plus
-/// an end card, or a backgrounded app) regularly exceed 30 seconds, so this
-/// is a stuck-state safety net only, never a reward decision.
+/// an end card, or a backgrounded app) regularly exceed 30 seconds. A timeout
+/// is always treated as not completed; it can never create a reward.
 const rewardedDismissSafetyTimeout = Duration(minutes: 5);
 
-/// Resolves a shown rewarded ad. [closed] completes with whether the SDK's
-/// earned-reward callback fired before dismissal. If the dismiss callback
-/// never arrives, the SDK's own earned flag decides: a user who earned the
-/// reward keeps it, one who did not gets nothing.
+/// Starts before the native `show()` call. This catches a native presentation
+/// deadlock without cancelling a video that has already reported as shown.
+const rewardedOpeningTimeout = Duration(seconds: 15);
+
+/// If neither failure nor dismissal ever arrives after an opening timeout,
+/// keep the global presentation lock for this long. This prevents a second
+/// native full-screen controller from being launched over a still-open one.
+const rewardedPresentationRecoveryTimeout = Duration(minutes: 5);
+
+/// Resolves a shown rewarded ad. A reward is accepted only when the SDK
+/// earned-reward callback was followed by a real dismissal callback. A safety
+/// timeout is never a reward decision.
 Future<bool> rewardOutcome(
   Future<bool> closed,
   bool Function() earned, {
   Duration safety = rewardedDismissSafetyTimeout,
-}) => closed.timeout(safety, onTimeout: earned);
+}) => closed.timeout(safety, onTimeout: () => false);
 
 /// Back-off after consecutive load failures (no fill, network error):
 /// 15 s, 30 s, 60 s … capped at 5 minutes, so a no-fill streak does not keep
@@ -179,7 +193,8 @@ class AdsRuntime {
 
 /// Loads opt-in rewarded ads only while the device has a network route and UMP
 /// permits requests. Local rewards do not call Cloud Functions or SSV.
-class GoogleRewardedAdService extends RewardedAdService {
+class GoogleRewardedAdService extends RewardedAdService
+    with WidgetsBindingObserver {
   GoogleRewardedAdService({
     required this.runtime,
     required this.economy,
@@ -196,15 +211,21 @@ class GoogleRewardedAdService extends RewardedAdService {
   final Set<AdPlacement> _loading = {};
   final Map<AdPlacement, Timer> _retryTimers = {};
   final Map<AdPlacement, int> _loadFailures = {};
+  final Map<AdPlacement, String> _showStates = {};
+  final Map<AdPlacement, DateTime> _showStartedAt = {};
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
   Timer? _localRetryTimer;
+  Timer? _presentationRecoveryTimer;
+  RewardedShowLifecycle? _activeShow;
   bool _online = false;
   bool _started = false;
   bool _showing = false;
+  bool _presentationUncertain = false;
 
   Future<void> start() async {
     if (_started) return;
     _started = true;
+    WidgetsBinding.instance.addObserver(this);
     _networkSubscription = _connectivity.onConnectivityChanged.listen((
       results,
     ) {
@@ -229,6 +250,14 @@ class GoogleRewardedAdService extends RewardedAdService {
   void _onConsentChanged() {
     notifyListeners();
     if (_started && _online && runtime.consent.canRequestAds) {
+      unawaited(_loadAll());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    notifyListeners();
+    if (state == AppLifecycleState.resumed && _online) {
       unawaited(_loadAll());
     }
   }
@@ -261,6 +290,12 @@ class GoogleRewardedAdService extends RewardedAdService {
     remainingDailyRewards: remainingDailyRewards(placement),
     cooldownRemaining: cooldownRemaining(placement),
     disabledReason: disabledReason(placement),
+    showState:
+        _showStates[placement] ??
+        (_ads.containsKey(placement) ? 'ready' : 'loading'),
+    showElapsed: _showStartedAt[placement] == null
+        ? null
+        : DateTime.now().difference(_showStartedAt[placement]!),
     lastLoad: runtime.diagnostics.rewarded[placement.name],
     lastShow: runtime.diagnostics.rewardedShows[placement.name],
   );
@@ -268,10 +303,15 @@ class GoogleRewardedAdService extends RewardedAdService {
   String? _disabledReason(AdPlacement placement) {
     if (!runtime.config.enabled) return 'REKLAMLAR KAPALI';
     if (!_online) return 'İNTERNET BAĞLANTISI YOK';
+    final lifecycleState = WidgetsBinding.instance.lifecycleState;
+    if (lifecycleState != null && lifecycleState != AppLifecycleState.resumed) {
+      return 'UYGULAMA ÖN PLANDA DEĞİL';
+    }
     if (!runtime.consent.isReady) return 'REKLAM YÜKLENİYOR';
     if (!runtime.consent.canRequestAds) {
       return 'REKLAM ŞU AN HAZIR DEĞİL';
     }
+    if (_presentationUncertain) return 'REKLAM AÇILIYOR';
     if (_showing) return 'REKLAM GÖSTERİLİYOR';
 
     if (!economy.canUseServerVerifiedAds) {
@@ -343,6 +383,7 @@ class GoogleRewardedAdService extends RewardedAdService {
       return;
     }
     _loading.add(placement);
+    _showStates[placement] = 'loading';
     notifyListeners();
     try {
       final session = economy.canUseServerVerifiedAds
@@ -378,6 +419,7 @@ class GoogleRewardedAdService extends RewardedAdService {
               return;
             }
             _ads[placement] = _LoadedRewardedAd(ad, session);
+            _showStates[placement] = 'ready';
             _loadFailures.remove(placement);
             runtime.diagnostics.update('rewarded ${placement.name} loaded', () {
               runtime.diagnostics.rewarded[placement.name] = AdLoadEvent.loaded(
@@ -435,24 +477,195 @@ class GoogleRewardedAdService extends RewardedAdService {
     if (loaded == null) return AdResult.notCompleted;
     _ads.remove(placement);
     _showing = true;
+    final lifecycle = RewardedShowLifecycle(
+      placement: placement,
+      startedAt: DateTime.now(),
+      ad: loaded.ad,
+    );
+    _activeShow = lifecycle;
+    _showStates[placement] = 'presenting';
+    _showStartedAt[placement] = lifecycle.startedAt;
+    lifecycle.elapsedTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => notifyListeners(),
+    );
+    _recordShowEvent(
+      placement,
+      'show requested',
+      lifecycle,
+      state: 'presenting',
+    );
     notifyListeners();
-    final closed = Completer<bool>();
-    var earned = false;
     var result = AdResult.notCompleted;
     loaded.ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (ad) {
+        if (!_isActive(lifecycle)) return;
+        lifecycle.markOpened();
+        _showStates[placement] = 'showing';
+        _recordShowEvent(
+          placement,
+          'fullscreen opened',
+          lifecycle,
+          state: 'showing',
+        );
+        if (!lifecycle.openedOrTerminal.isCompleted) {
+          lifecycle.openedOrTerminal.complete(true);
+        }
+        lifecycle.dismissTimer = Timer(rewardedDismissSafetyTimeout, () {
+          if (!_isActive(lifecycle) || lifecycle.terminalCompleted) return;
+          lifecycle.markTimedOut();
+          _recordShowEvent(
+            placement,
+            'dismiss timeout',
+            lifecycle,
+            state: 'failed',
+          );
+          lifecycle.terminalCompleted = true;
+          if (!lifecycle.terminal.isCompleted) {
+            lifecycle.terminal.complete(false);
+          }
+          _markPresentationUncertain(lifecycle);
+        });
+      },
+      onAdImpression: (ad) {
+        if (_isActive(lifecycle)) {
+          _recordShowEvent(
+            placement,
+            'impression received',
+            lifecycle,
+            state: 'showing',
+          );
+        }
+      },
+      onAdWillDismissFullScreenContent: (ad) {
+        if (_isActive(lifecycle)) {
+          _recordShowEvent(
+            placement,
+            'will dismiss',
+            lifecycle,
+            state: 'showing',
+          );
+        }
+      },
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
-        if (!closed.isCompleted) closed.complete(earned);
+        if (!_isActive(lifecycle)) return;
+        lifecycle.markDismissed();
+        _recordShowEvent(
+          placement,
+          'dismissed',
+          lifecycle,
+          state: lifecycle.timedOut ? 'failed' : 'dismissed',
+        );
+        if (!lifecycle.terminalCompleted) {
+          lifecycle.terminalCompleted = true;
+          if (!lifecycle.openedOrTerminal.isCompleted) {
+            lifecycle.openedOrTerminal.complete(lifecycle.opened);
+          }
+          lifecycle.terminal.complete(
+            lifecycle.opened && lifecycle.earned && !lifecycle.timedOut,
+          );
+        }
+        _finishShow(
+          lifecycle,
+          state: lifecycle.timedOut ? 'failed' : 'dismissed',
+        );
       },
-      onAdFailedToShowFullScreenContent: (ad, _) {
+      onAdFailedToShowFullScreenContent: (ad, error) {
         ad.dispose();
-        if (!closed.isCompleted) closed.complete(false);
+        if (!_isActive(lifecycle)) return;
+        lifecycle.markFailed();
+        _recordShowEvent(
+          placement,
+          'failed to show',
+          lifecycle,
+          state: 'failed',
+          error: error,
+        );
+        if (!lifecycle.terminalCompleted) {
+          lifecycle.terminalCompleted = true;
+          if (!lifecycle.openedOrTerminal.isCompleted) {
+            lifecycle.openedOrTerminal.complete(false);
+          }
+          lifecycle.terminal.complete(false);
+        }
+        _finishShow(lifecycle, state: 'failed');
       },
     );
+
+    // The opening watchdog starts before entering native code. The plugin's
+    // `show()` channel call may return immediately, while iOS can still fail
+    // to present because another modal/scene is active.
+    lifecycle.openingTimer = Timer(rewardedOpeningTimeout, () {
+      if (!_isActive(lifecycle) ||
+          lifecycle.opened ||
+          lifecycle.terminalCompleted) {
+        return;
+      }
+      lifecycle.timedOut = true;
+      _recordShowEvent(
+        placement,
+        'opening timeout',
+        lifecycle,
+        state: 'failed',
+      );
+      lifecycle.terminalCompleted = true;
+      if (!lifecycle.openedOrTerminal.isCompleted) {
+        lifecycle.openedOrTerminal.complete(false);
+      }
+      if (!lifecycle.terminal.isCompleted) lifecycle.terminal.complete(false);
+      _markPresentationUncertain(lifecycle);
+    });
+
+    Future<void> invokeNativeShow() async {
+      try {
+        await loaded.ad.show(
+          onUserEarnedReward: (_, _) {
+            if (!_isActive(lifecycle)) return;
+            lifecycle.markEarned();
+            _recordShowEvent(
+              placement,
+              'reward earned',
+              lifecycle,
+              state: 'showing',
+            );
+          },
+        );
+        if (_isActive(lifecycle)) {
+          _recordShowEvent(
+            placement,
+            'show Future returned',
+            lifecycle,
+            state: 'presenting',
+          );
+        }
+      } catch (error) {
+        if (!_isActive(lifecycle)) return;
+        lifecycle.markFailed();
+        _recordShowEvent(
+          placement,
+          'show Future failed',
+          lifecycle,
+          state: 'failed',
+          message: '$error',
+        );
+        if (!lifecycle.terminalCompleted) {
+          lifecycle.terminalCompleted = true;
+          if (!lifecycle.openedOrTerminal.isCompleted) {
+            lifecycle.openedOrTerminal.complete(false);
+          }
+          lifecycle.terminal.complete(false);
+          _finishShow(lifecycle, state: 'failed');
+        }
+      }
+    }
+
     try {
-      await loaded.ad.show(onUserEarnedReward: (_, _) => earned = true);
-      final sdkConfirmed = await rewardOutcome(closed.future, () => earned);
-      if (!sdkConfirmed) return result;
+      unawaited(invokeNativeShow());
+      final opened = await lifecycle.openedOrTerminal.future;
+      if (!opened || lifecycle.timedOut) return result;
+      final sdkConfirmed = await lifecycle.terminal.future;
+      if (!sdkConfirmed || lifecycle.timedOut) return result;
       if (loaded.session case final session?) {
         result = await economy.waitForAdReward(session)
             ? AdResult.completed
@@ -467,26 +680,109 @@ class GoogleRewardedAdService extends RewardedAdService {
       result = AdResult.notCompleted;
       return result;
     } finally {
-      _showing = false;
-      runtime.diagnostics.update(
-        'rewarded ${placement.name} show ${result.name}',
-        () => runtime.diagnostics.rewardedShows[placement.name] = AdShowEvent(
-          DateTime.now(),
-          result.name,
-        ),
-      );
+      lifecycle.openingTimer?.cancel();
+      if (!_presentationUncertain && _isActive(lifecycle)) {
+        _finishShow(
+          lifecycle,
+          state: result == AdResult.completed ? 'dismissed' : 'failed',
+        );
+      }
+      if (!_presentationUncertain) {
+        _recordShowEvent(
+          placement,
+          'show completed',
+          lifecycle,
+          state: result == AdResult.completed ? 'dismissed' : 'failed',
+        );
+      }
       unawaited(_load(placement));
       _scheduleLocalRetry();
       notifyListeners();
     }
   }
 
+  bool _isActive(RewardedShowLifecycle lifecycle) =>
+      identical(_activeShow, lifecycle);
+
+  void _recordShowEvent(
+    AdPlacement placement,
+    String event,
+    RewardedShowLifecycle lifecycle, {
+    required String state,
+    int? code,
+    String? domain,
+    String? message,
+    AdError? error,
+  }) {
+    final eventRecord = AdShowEvent(
+      DateTime.now(),
+      event,
+      state: state,
+      elapsed: DateTime.now().difference(lifecycle.startedAt),
+      code: error?.code ?? code,
+      domain: error?.domain ?? domain,
+      message: error?.message ?? message,
+    );
+    runtime.diagnostics.update('rewarded ${placement.name} $event', () {
+      runtime.diagnostics.rewardedShows[placement.name] = eventRecord;
+      final history = runtime.diagnostics.rewardedHistory.putIfAbsent(
+        placement.name,
+        () => <AdShowEvent>[],
+      );
+      history.add(eventRecord);
+      if (history.length > 20) history.removeRange(0, history.length - 20);
+    });
+    _showStates[placement] = state;
+    notifyListeners();
+  }
+
+  void _finishShow(RewardedShowLifecycle lifecycle, {required String state}) {
+    if (!_isActive(lifecycle)) return;
+    lifecycle.openingTimer?.cancel();
+    lifecycle.dismissTimer?.cancel();
+    lifecycle.elapsedTimer?.cancel();
+    _presentationRecoveryTimer?.cancel();
+    _presentationRecoveryTimer = null;
+    _activeShow = null;
+    _presentationUncertain = false;
+    _showing = false;
+    _showStates[lifecycle.placement] = state;
+    _showStartedAt.remove(lifecycle.placement);
+    notifyListeners();
+  }
+
+  void _markPresentationUncertain(RewardedShowLifecycle lifecycle) {
+    if (!_isActive(lifecycle)) return;
+    _presentationUncertain = true;
+    _showing = true;
+    _showStates[lifecycle.placement] = 'failed';
+    _presentationRecoveryTimer?.cancel();
+    _presentationRecoveryTimer = Timer(rewardedPresentationRecoveryTimeout, () {
+      if (!_isActive(lifecycle)) return;
+      _recordShowEvent(
+        lifecycle.placement,
+        'presentation recovery timeout',
+        lifecycle,
+        state: 'failed',
+      );
+      lifecycle.ad?.dispose();
+      _finishShow(lifecycle, state: 'failed');
+      unawaited(_load(lifecycle.placement));
+    });
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     economy.removeListener(_onEconomyChanged);
     runtime.consent.removeListener(_onConsentChanged);
+    WidgetsBinding.instance.removeObserver(this);
     _networkSubscription?.cancel();
     _localRetryTimer?.cancel();
+    _presentationRecoveryTimer?.cancel();
+    _activeShow?.openingTimer?.cancel();
+    _activeShow?.dismissTimer?.cancel();
+    _activeShow?.elapsedTimer?.cancel();
     for (final timer in _retryTimers.values) {
       timer.cancel();
     }
@@ -504,6 +800,50 @@ class _LoadedRewardedAd {
 
   final RewardedAd ad;
   final AdRewardSession? session;
+}
+
+class RewardedShowLifecycle {
+  RewardedShowLifecycle({
+    required this.placement,
+    required this.startedAt,
+    this.ad,
+  });
+
+  final AdPlacement placement;
+  final DateTime startedAt;
+  final RewardedAd? ad;
+  final Completer<bool> openedOrTerminal = Completer<bool>();
+  final Completer<bool> terminal = Completer<bool>();
+  Timer? openingTimer;
+  Timer? dismissTimer;
+  Timer? elapsedTimer;
+  bool opened = false;
+  bool earned = false;
+  bool timedOut = false;
+  bool terminalCompleted = false;
+
+  String state = 'presenting';
+
+  bool get rewardEligible =>
+      opened && earned && state == 'dismissed' && !timedOut;
+
+  void markOpened() {
+    opened = true;
+    state = 'showing';
+  }
+
+  void markEarned() => earned = true;
+
+  void markDismissed() {
+    if (!timedOut) state = 'dismissed';
+  }
+
+  void markFailed() => state = 'failed';
+
+  void markTimedOut() {
+    timedOut = true;
+    state = 'failed';
+  }
 }
 
 String formatAdDuration(Duration duration) {

@@ -62,6 +62,13 @@ class TestAdDiagnosticsCard extends StatelessWidget {
                 '  disabledReason',
                 ads.statusFor(placement).disabledReason,
               ),
+              _line('  currentState', ads.statusFor(placement).showState),
+              _line(
+                '  showElapsed',
+                ads.statusFor(placement).showElapsed == null
+                    ? '-'
+                    : '${ads.statusFor(placement).showElapsed!.inSeconds}s',
+              ),
               _line(
                 '  son yükleme',
                 ads.statusFor(placement).lastLoad?.toString(),
@@ -70,6 +77,7 @@ class TestAdDiagnosticsCard extends StatelessWidget {
                 '  son gösterim',
                 ads.statusFor(placement).lastShow?.toString(),
               ),
+              ..._historyLines(ads, placement),
             ],
           ],
         ),
@@ -79,6 +87,20 @@ class TestAdDiagnosticsCard extends StatelessWidget {
 
   static String _b(bool? v) =>
       v == null ? 'Bekleniyor' : (v ? 'evet' : 'hayır');
+
+  List<Widget> _historyLines(
+    GoogleRewardedAdService ads,
+    AdPlacement placement,
+  ) {
+    final history = ads.runtime.diagnostics.rewardedHistory[placement.name];
+    if (history == null || history.isEmpty) {
+      return [_line('  son 20 olay', 'Henüz olay yok')];
+    }
+    return [
+      _line('  son 20 olay', ''),
+      for (final event in history.reversed) _line('    •', event.toString()),
+    ];
+  }
 
   Widget _line(String label, String? value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),

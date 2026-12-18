@@ -29,16 +29,33 @@ class AdLoadEvent {
 }
 
 class AdShowEvent {
-  const AdShowEvent(this.at, this.result);
+  const AdShowEvent(
+    this.at,
+    this.event, {
+    this.state = 'ready',
+    this.elapsed,
+    this.code,
+    this.domain,
+    this.message,
+  });
 
   final DateTime at;
-  final String result;
+  final String event;
+  final String state;
+  final Duration? elapsed;
+  final int? code;
+  final String? domain;
+  final String? message;
 
   @override
   String toString() {
     final time =
         '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}:${at.second.toString().padLeft(2, '0')}';
-    return '$result $time';
+    final elapsedText = elapsed == null ? '' : ' +${elapsed!.inMilliseconds}ms';
+    final errorText = code == null && domain == null && message == null
+        ? ''
+        : ' [$code $domain ${message ?? ''}]';
+    return '$event [$state] $time$elapsedText$errorText';
   }
 }
 
@@ -54,6 +71,7 @@ class AdDiagnostics extends ChangeNotifier {
   AdLoadEvent? banner;
   final Map<String, AdLoadEvent> rewarded = {};
   final Map<String, AdShowEvent> rewardedShows = {};
+  final Map<String, List<AdShowEvent>> rewardedHistory = {};
 
   /// Device-log output is limited to non-release builds and the isolated test
   /// app, whose build is compile-time gated by [BuildIdentity].
