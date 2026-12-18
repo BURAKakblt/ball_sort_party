@@ -13,10 +13,57 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+#if ISOLATED_AD_TEST
+    let diagnostics = FlutterMethodChannel(
+      name: "ball_sort_party/native_ad_diagnostics",
+      binaryMessenger: engineBridge.binaryMessenger
+    )
+    diagnostics.setMethodCallHandler { call, result in
+      guard call.method == "presenterInfo" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      DispatchQueue.main.async {
+        result(self.presenterInfo())
+      }
+    }
+#endif
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "GaplessMusicPlugin") {
       GaplessMusicPlugin.register(with: registrar)
     }
   }
+
+#if ISOLATED_AD_TEST
+  /// Read-only presenter diagnostics used by the isolated test app. It does
+  /// not expose credentials or user data and does not present anything.
+  private func presenterInfo() -> [String: Any] {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let activeScene = scenes.first { $0.activationState == .foregroundActive }
+    let windows = activeScene?.windows ?? []
+    let keyWindow = windows.first { $0.isKeyWindow }
+    let root = keyWindow?.rootViewController ?? window?.rootViewController
+    var top = root
+    while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+      top = presented
+    }
+    if let navigation = top as? UINavigationController {
+      top = navigation.visibleViewController
+    } else if let tab = top as? UITabBarController {
+      top = tab.selectedViewController
+    }
+    return [
+      "applicationState": UIApplication.shared.applicationState.rawValue,
+      "sceneActivationState": activeScene?.activationState.rawValue ?? -1,
+      "sceneCount": scenes.count,
+      "keyWindow": keyWindow != nil,
+      "rootViewController": root.map { String(describing: type(of: $0)) } ?? "none",
+      "topViewController": top.map { String(describing: type(of: $0)) } ?? "none",
+      "presentedViewController": root?.presentedViewController.map {
+        String(describing: type(of: $0))
+      } ?? "none",
+    ]
+  }
+#endif
 }
 
 /// Gapless background-music loop for iOS.

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ball_sort_party/services/ad_config.dart';
 import 'package:ball_sort_party/services/ad_consent_service.dart';
+import 'package:ball_sort_party/services/ad_diagnostics.dart';
 import 'package:ball_sort_party/services/rewarded_ad_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -110,6 +111,34 @@ void main() {
     lifecycle.markTimedOut();
     expect(lifecycle.state, 'failed');
     expect(lifecycle.rewardEligible, isFalse);
+  });
+
+  test('presentation gate rejects duplicates and can be released', () {
+    final first = Object();
+    final second = Object();
+    expect(RewardedPresentationGate.tryAcquire(first), isTrue);
+    expect(RewardedPresentationGate.isHeld, isTrue);
+    expect(RewardedPresentationGate.tryAcquire(second), isFalse);
+    RewardedPresentationGate.release(second);
+    expect(RewardedPresentationGate.isHeld, isTrue);
+    RewardedPresentationGate.release(first);
+    expect(RewardedPresentationGate.isHeld, isFalse);
+    expect(RewardedPresentationGate.tryAcquire(second), isTrue);
+    RewardedPresentationGate.release(second);
+  });
+
+  test('show event retains native error details for device diagnosis', () {
+    final event = AdShowEvent(
+      DateTime.now(),
+      'failed to show',
+      state: 'failed',
+      elapsed: const Duration(seconds: 2),
+      code: 8,
+      domain: 'GADPresentationErrorDomain',
+      message: 'presenter unavailable',
+    );
+    expect(event.toString(), contains('8 GADPresentationErrorDomain'));
+    expect(event.toString(), contains('presenter unavailable'));
   });
 
   test('a disabled config never starts the SDK or asks for consent', () async {

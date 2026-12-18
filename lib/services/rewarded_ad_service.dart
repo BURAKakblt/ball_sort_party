@@ -100,6 +100,25 @@ const rewardedOpeningTimeout = Duration(seconds: 15);
 /// native full-screen controller from being launched over a still-open one.
 const rewardedPresentationRecoveryTimeout = Duration(minutes: 5);
 
+/// Process-wide guard shared by the normal economy service and the isolated
+/// SDK probe. It prevents two full-screen presenters from racing each other.
+/// The owner is deliberately opaque; no identifiers are logged or persisted.
+class RewardedPresentationGate {
+  static Object? _owner;
+
+  static bool tryAcquire(Object owner) {
+    if (_owner != null) return false;
+    _owner = owner;
+    return true;
+  }
+
+  static void release(Object owner) {
+    if (identical(_owner, owner)) _owner = null;
+  }
+
+  static bool get isHeld => _owner != null;
+}
+
 /// Resolves a shown rewarded ad. A reward is accepted only when the SDK
 /// earned-reward callback was followed by a real dismissal callback. A safety
 /// timeout is never a reward decision.
@@ -215,12 +234,12 @@ class GoogleRewardedAdService extends RewardedAdService
   final Map<AdPlacement, DateTime> _showStartedAt = {};
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
   Timer? _localRetryTimer;
-  Timer? _presentationRecoveryTimer;
-  RewardedShowLifecycle? _activeShow;
+  final Map<AdPlacement, RewardedShowLifecycle> _activeShows = {};
+  final Set<AdPlacement> _presentationUncertain = {};
+  final Set<AdPlacement> _nativeShowing = {};
+  final Map<AdPlacement, Timer> _presentationRecoveryTimers = {};
   bool _online = false;
   bool _started = false;
-  bool _showing = false;
-  bool _presentationUncertain = false;
 
   Future<void> start() async {
     if (_started) return;
@@ -285,7 +304,9 @@ class GoogleRewardedAdService extends RewardedAdService
     sdkLoaded: _ads.containsKey(placement),
     isReady: isReady(placement),
     online: _online,
-    showing: _showing,
+    showing:
+        _activeShows.containsKey(placement) ||
+        _nativeShowing.contains(placement),
     localRewardEligible: _canUseLocal(placement),
     remainingDailyRewards: remainingDailyRewards(placement),
     cooldownRemaining: cooldownRemaining(placement),
@@ -311,8 +332,13 @@ class GoogleRewardedAdService extends RewardedAdService
     if (!runtime.consent.canRequestAds) {
       return 'REKLAM ŞU AN HAZIR DEĞİL';
     }
-    if (_presentationUncertain) return 'REKLAM AÇILIYOR';
-    if (_showing) return 'REKLAM GÖSTERİLİYOR';
+    if (RewardedPresentationGate.isHeld &&
+        !_activeShows.containsKey(placement)) {
+      return 'REKLAM GÖSTERİLİYOR';
+    }
+    if (_presentationUncertain.contains(placement)) return 'REKLAM AÇILIYOR';
+    if (_nativeShowing.isNotEmpty) return 'REKLAM GÖSTERİLİYOR';
+    if (_activeShows.containsKey(placement)) return 'REKLAM AÇILIYOR';
 
     if (!economy.canUseServerVerifiedAds) {
       final remaining = economy.localAdRewardsRemaining(placement.name);
@@ -475,14 +501,16 @@ class GoogleRewardedAdService extends RewardedAdService
     if (_disabledReason(placement) != null) return AdResult.notCompleted;
     final loaded = _ads[placement];
     if (loaded == null) return AdResult.notCompleted;
+    if (!RewardedPresentationGate.tryAcquire(this)) {
+      return AdResult.notCompleted;
+    }
     _ads.remove(placement);
-    _showing = true;
     final lifecycle = RewardedShowLifecycle(
       placement: placement,
       startedAt: DateTime.now(),
       ad: loaded.ad,
     );
-    _activeShow = lifecycle;
+    _activeShows[placement] = lifecycle;
     _showStates[placement] = 'presenting';
     _showStartedAt[placement] = lifecycle.startedAt;
     lifecycle.elapsedTimer = Timer.periodic(
@@ -501,6 +529,8 @@ class GoogleRewardedAdService extends RewardedAdService
       onAdShowedFullScreenContent: (ad) {
         if (!_isActive(lifecycle)) return;
         lifecycle.markOpened();
+        _presentationUncertain.remove(placement);
+        _nativeShowing.add(placement);
         _showStates[placement] = 'showing';
         _recordShowEvent(
           placement,
@@ -681,13 +711,13 @@ class GoogleRewardedAdService extends RewardedAdService
       return result;
     } finally {
       lifecycle.openingTimer?.cancel();
-      if (!_presentationUncertain && _isActive(lifecycle)) {
+      if (!_presentationUncertain.contains(placement) && _isActive(lifecycle)) {
         _finishShow(
           lifecycle,
           state: result == AdResult.completed ? 'dismissed' : 'failed',
         );
       }
-      if (!_presentationUncertain) {
+      if (!_presentationUncertain.contains(placement)) {
         _recordShowEvent(
           placement,
           'show completed',
@@ -702,7 +732,7 @@ class GoogleRewardedAdService extends RewardedAdService
   }
 
   bool _isActive(RewardedShowLifecycle lifecycle) =>
-      identical(_activeShow, lifecycle);
+      identical(_activeShows[lifecycle.placement], lifecycle);
 
   void _recordShowEvent(
     AdPlacement placement,
@@ -741,11 +771,11 @@ class GoogleRewardedAdService extends RewardedAdService
     lifecycle.openingTimer?.cancel();
     lifecycle.dismissTimer?.cancel();
     lifecycle.elapsedTimer?.cancel();
-    _presentationRecoveryTimer?.cancel();
-    _presentationRecoveryTimer = null;
-    _activeShow = null;
-    _presentationUncertain = false;
-    _showing = false;
+    _presentationRecoveryTimers.remove(lifecycle.placement)?.cancel();
+    RewardedPresentationGate.release(this);
+    _activeShows.remove(lifecycle.placement);
+    _presentationUncertain.remove(lifecycle.placement);
+    _nativeShowing.remove(lifecycle.placement);
     _showStates[lifecycle.placement] = state;
     _showStartedAt.remove(lifecycle.placement);
     notifyListeners();
@@ -753,22 +783,29 @@ class GoogleRewardedAdService extends RewardedAdService
 
   void _markPresentationUncertain(RewardedShowLifecycle lifecycle) {
     if (!_isActive(lifecycle)) return;
-    _presentationUncertain = true;
-    _showing = true;
+    _presentationUncertain.add(lifecycle.placement);
+    _nativeShowing.remove(lifecycle.placement);
+    // No native "shown" callback arrived. The presentation is uncertain only
+    // for this placement; release the process-wide gate so rescue/extra-life
+    // probes are not frozen by a failed coin presentation.
+    RewardedPresentationGate.release(this);
     _showStates[lifecycle.placement] = 'failed';
-    _presentationRecoveryTimer?.cancel();
-    _presentationRecoveryTimer = Timer(rewardedPresentationRecoveryTimeout, () {
-      if (!_isActive(lifecycle)) return;
-      _recordShowEvent(
-        lifecycle.placement,
-        'presentation recovery timeout',
-        lifecycle,
-        state: 'failed',
-      );
-      lifecycle.ad?.dispose();
-      _finishShow(lifecycle, state: 'failed');
-      unawaited(_load(lifecycle.placement));
-    });
+    _presentationRecoveryTimers.remove(lifecycle.placement)?.cancel();
+    _presentationRecoveryTimers[lifecycle.placement] = Timer(
+      rewardedPresentationRecoveryTimeout,
+      () {
+        if (!_isActive(lifecycle)) return;
+        _recordShowEvent(
+          lifecycle.placement,
+          'presentation recovery timeout',
+          lifecycle,
+          state: 'failed',
+        );
+        lifecycle.ad?.dispose();
+        _finishShow(lifecycle, state: 'failed');
+        unawaited(_load(lifecycle.placement));
+      },
+    );
     notifyListeners();
   }
 
@@ -779,10 +816,14 @@ class GoogleRewardedAdService extends RewardedAdService
     WidgetsBinding.instance.removeObserver(this);
     _networkSubscription?.cancel();
     _localRetryTimer?.cancel();
-    _presentationRecoveryTimer?.cancel();
-    _activeShow?.openingTimer?.cancel();
-    _activeShow?.dismissTimer?.cancel();
-    _activeShow?.elapsedTimer?.cancel();
+    for (final timer in _presentationRecoveryTimers.values) {
+      timer.cancel();
+    }
+    for (final show in _activeShows.values) {
+      show.openingTimer?.cancel();
+      show.dismissTimer?.cancel();
+      show.elapsedTimer?.cancel();
+    }
     for (final timer in _retryTimers.values) {
       timer.cancel();
     }

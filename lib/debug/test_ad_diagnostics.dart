@@ -6,6 +6,7 @@ import '../core/theme/app_colors.dart';
 import '../core/theme/app_theme.dart';
 import '../core/widgets/backgrounds.dart';
 import '../services/rewarded_ad_service.dart';
+import 'isolated_rewarded_ad_probe.dart';
 
 /// Ad pipeline diagnostics for the isolated physical-device test app. The
 /// call site is compile-time guarded by [BuildIdentity.isIsolatedTestApp].
@@ -79,6 +80,8 @@ class TestAdDiagnosticsCard extends StatelessWidget {
               ),
               ..._historyLines(ads, placement),
             ],
+            const SizedBox(height: 12),
+            IsolatedRewardedAdProbe(runtime: ads.runtime),
           ],
         ),
       ),
