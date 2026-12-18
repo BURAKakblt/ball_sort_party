@@ -97,6 +97,7 @@ xcode_args=(
   -configuration Release
   -sdk iphoneos
   -destination generic/platform=iOS
+  -clonedSourcePackagesDirPath "$repo_root/build/ios/SourcePackages"
   -derivedDataPath "$derived_data"
   -allowProvisioningUpdates
   PRODUCT_BUNDLE_IDENTIFIER="$test_bundle_id"
