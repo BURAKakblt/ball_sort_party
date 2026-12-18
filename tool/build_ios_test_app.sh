@@ -117,7 +117,10 @@ xcode_args=(
   CONFIGURATION_BUILD_DIR="$configuration_dir"
 )
 if [[ "$test_ads" == "1" ]]; then
-  xcode_args+=(SWIFT_ACTIVE_COMPILATION_CONDITIONS=ISOLATED_AD_TEST)
+  # Preserve Xcode's package-defined SWIFT_PACKAGE condition. Overriding
+  # SWIFT_ACTIVE_COMPILATION_CONDITIONS globally would make Firebase's SPM
+  # sources select their CocoaPods imports and break GoogleUtilities.
+  xcode_args+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) ISOLATED_AD_TEST")
 fi
 xcode_log="$backup_dir/xcodebuild.log"
 if ! xcodebuild -quiet "${xcode_args[@]}" build >"$xcode_log" 2>&1; then

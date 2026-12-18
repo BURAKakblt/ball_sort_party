@@ -14,17 +14,21 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 #if ISOLATED_AD_TEST
-    let diagnostics = FlutterMethodChannel(
-      name: "ball_sort_party/native_ad_diagnostics",
-      binaryMessenger: engineBridge.binaryMessenger
-    )
-    diagnostics.setMethodCallHandler { call, result in
-      guard call.method == "presenterInfo" else {
-        result(FlutterMethodNotImplemented)
-        return
-      }
-      DispatchQueue.main.async {
-        result(self.presenterInfo())
+    if let diagnosticsRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "NativeAdDiagnostics"
+    ) {
+      let diagnostics = FlutterMethodChannel(
+        name: "ball_sort_party/native_ad_diagnostics",
+        binaryMessenger: diagnosticsRegistrar.messenger()
+      )
+      diagnostics.setMethodCallHandler { call, result in
+        guard call.method == "presenterInfo" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        DispatchQueue.main.async {
+          result(self.presenterInfo())
+        }
       }
     }
 #endif
