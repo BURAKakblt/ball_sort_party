@@ -8,6 +8,8 @@ import 'package:ball_sort_party/screens/game/level_complete_overlay.dart';
 import 'package:ball_sort_party/screens/game/rescue_overlay.dart';
 import 'package:ball_sort_party/screens/game/out_of_lives_screen.dart';
 import 'package:ball_sort_party/screens/settings/settings_screen.dart';
+import 'package:ball_sort_party/screens/home/home_tab.dart';
+import 'package:ball_sort_party/services/rewarded_ad_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +38,20 @@ Future<void> _pump(
     ),
   );
   await tester.pump(const Duration(milliseconds: 600));
+}
+
+class _MutableAds extends RewardedAdService {
+  bool ready = false;
+
+  @override
+  bool isReady(AdPlacement placement) => ready;
+
+  @override
+  String disabledReason(AdPlacement placement) =>
+      ready ? '' : 'REKLAM YÜKLENİYOR';
+
+  @override
+  Future<AdResult> show(AdPlacement placement) async => AdResult.completed;
 }
 
 void main() {
@@ -93,6 +109,32 @@ void main() {
     expect(find.text('GÜNLÜK ÖDÜL!'), findsOneWidget);
     expect(p.coins, PlayerProgress.startingCoins + 50);
   });
+
+  testWidgets(
+    'home rewarded button follows the same service after a late ad load',
+    (tester) async {
+      final p = await _progress();
+      final ads = _MutableAds();
+      tester.view.physicalSize = const Size(430, 932) * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        AppScope(
+          progress: p,
+          ads: ads,
+          child: const MaterialApp(home: Scaffold(body: HomeTab())),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('REKLAM YÜKLENİYOR'), findsOneWidget);
+
+      ads.ready = true;
+      ads.notifyListeners();
+      await tester.pump();
+      expect(find.text('REKLAM YÜKLENİYOR'), findsNothing);
+      expect(find.text('REKLAM İZLE  +50 ALTIN'), findsOneWidget);
+    },
+  );
 
   testWidgets('a level starts with every nonzero life count', (tester) async {
     final p = await _progress();
@@ -160,7 +202,7 @@ void main() {
     p.loseLife();
     await _pump(tester, const Size(430, 932), const OutOfLivesScreen(), p);
     expect(find.text('YAKINDA'), findsNothing);
-    expect(find.text('REKLAM ŞU ANDA KULLANILAMIYOR'), findsOneWidget);
+    expect(find.text('REKLAM ŞU AN HAZIR DEĞİL'), findsOneWidget);
   });
 
   testWidgets('tutorial, rescue and win overlays fit a 320x568 screen', (
@@ -196,7 +238,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('ÇÖZÜM KALMADI!'), findsOneWidget);
     expect(find.text('YAKINDA'), findsNothing);
-    expect(find.text('REKLAM ŞU ANDA KULLANILAMIYOR'), findsOneWidget);
+    expect(find.text('REKLAM ŞU AN HAZIR DEĞİL'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await _pump(

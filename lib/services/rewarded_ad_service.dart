@@ -6,6 +6,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../economy/economy_backend.dart';
 import '../economy/economy_service.dart';
+import '../data/player_progress.dart';
 import 'ad_config.dart';
 import 'ad_diagnostics.dart';
 import 'ad_consent_service.dart';
@@ -18,9 +19,56 @@ enum AdResult { completed, notCompleted }
 /// backend, while the current release applies them on the device.
 enum AdPlacement { coins50, rescue, extraLife }
 
+class RewardedAdStatus {
+  const RewardedAdStatus({
+    required this.sdkLoaded,
+    required this.isReady,
+    required this.online,
+    required this.showing,
+    required this.localRewardEligible,
+    required this.remainingDailyRewards,
+    required this.cooldownRemaining,
+    required this.disabledReason,
+    this.lastLoad,
+    this.lastShow,
+  });
+
+  final bool sdkLoaded;
+  final bool isReady;
+  final bool online;
+  final bool showing;
+  final bool localRewardEligible;
+  final int remainingDailyRewards;
+  final Duration? cooldownRemaining;
+  final String disabledReason;
+  final AdLoadEvent? lastLoad;
+  final AdShowEvent? lastShow;
+}
+
 abstract class RewardedAdService extends ChangeNotifier {
   bool isReady(AdPlacement placement);
   Future<AdResult> show(AdPlacement placement);
+
+  /// Human-readable reason for a disabled button. Every screen reads this
+  /// from the same service instance as [isReady].
+  String disabledReason(AdPlacement placement) => 'REKLAM ŞU AN HAZIR DEĞİL';
+
+  Duration? cooldownRemaining(AdPlacement placement) => null;
+
+  int remainingDailyRewards(AdPlacement placement) => 0;
+
+  bool isLoading(AdPlacement placement) => false;
+
+  RewardedAdStatus statusFor(AdPlacement placement) => RewardedAdStatus(
+    sdkLoaded: false,
+    isReady: isReady(placement),
+    online: false,
+    showing: false,
+    localRewardEligible: false,
+    remainingDailyRewards: remainingDailyRewards(placement),
+    cooldownRemaining: cooldownRemaining(placement),
+    disabledReason: disabledReason(placement),
+  );
 }
 
 class UnavailableRewardedAdService extends RewardedAdService {
@@ -171,6 +219,10 @@ class GoogleRewardedAdService extends RewardedAdService {
   }
 
   void _onEconomyChanged() {
+    // The economy notifier also fires for local-only changes. Readiness can
+    // change when a life is spent, a daily counter is consumed, or a
+    // cooldown expires, so every screen must get the same refresh signal.
+    notifyListeners();
     if (_online) unawaited(_loadAll());
   }
 
@@ -182,11 +234,65 @@ class GoogleRewardedAdService extends RewardedAdService {
   }
 
   @override
-  bool isReady(AdPlacement placement) =>
-      !_showing &&
-      _online &&
-      _ads.containsKey(placement) &&
-      (_canUseLocal(placement) || economy.canUseServerVerifiedAds);
+  bool isReady(AdPlacement placement) => _disabledReason(placement) == null;
+
+  @override
+  String disabledReason(AdPlacement placement) =>
+      _disabledReason(placement) ?? '';
+
+  @override
+  Duration? cooldownRemaining(AdPlacement placement) =>
+      economy.localAdRewardWait(placement.name);
+
+  @override
+  int remainingDailyRewards(AdPlacement placement) =>
+      economy.localAdRewardsRemaining(placement.name);
+
+  @override
+  bool isLoading(AdPlacement placement) => _loading.contains(placement);
+
+  @override
+  RewardedAdStatus statusFor(AdPlacement placement) => RewardedAdStatus(
+    sdkLoaded: _ads.containsKey(placement),
+    isReady: isReady(placement),
+    online: _online,
+    showing: _showing,
+    localRewardEligible: _canUseLocal(placement),
+    remainingDailyRewards: remainingDailyRewards(placement),
+    cooldownRemaining: cooldownRemaining(placement),
+    disabledReason: disabledReason(placement),
+    lastLoad: runtime.diagnostics.rewarded[placement.name],
+    lastShow: runtime.diagnostics.rewardedShows[placement.name],
+  );
+
+  String? _disabledReason(AdPlacement placement) {
+    if (!runtime.config.enabled) return 'REKLAMLAR KAPALI';
+    if (!_online) return 'İNTERNET BAĞLANTISI YOK';
+    if (!runtime.consent.isReady) return 'REKLAM YÜKLENİYOR';
+    if (!runtime.consent.canRequestAds) {
+      return 'REKLAM ŞU AN HAZIR DEĞİL';
+    }
+    if (_showing) return 'REKLAM GÖSTERİLİYOR';
+
+    if (!economy.canUseServerVerifiedAds) {
+      final remaining = economy.localAdRewardsRemaining(placement.name);
+      if (remaining <= 0) return 'GÜNLÜK LİMİT DOLDU';
+      final wait = economy.localAdRewardWait(placement.name);
+      if (wait != null && wait > Duration.zero) {
+        return '${formatAdDuration(wait)} SONRA TEKRAR DENE';
+      }
+      if (!_canUseLocal(placement)) {
+        if (placement == AdPlacement.extraLife &&
+            economy.progress.lives >= PlayerProgress.maxLives) {
+          return 'CANLAR DOLU';
+        }
+        return 'REKLAM ŞU AN HAZIR DEĞİL';
+      }
+    }
+    if (_ads.containsKey(placement)) return null;
+    if (_loading.contains(placement)) return 'REKLAM YÜKLENİYOR';
+    return 'REKLAM ŞU AN HAZIR DEĞİL';
+  }
 
   bool _canUseLocal(AdPlacement placement) =>
       economy.canUseLocalAdReward(placement.name);
@@ -214,9 +320,20 @@ class GoogleRewardedAdService extends RewardedAdService {
 
   void _scheduleLocalRetry() {
     final wait = economy.localAdRewardWait(AdPlacement.coins50.name);
-    if (wait == null || wait <= Duration.zero) return;
     _localRetryTimer?.cancel();
-    _localRetryTimer = Timer(wait, _loadAll);
+    _localRetryTimer = null;
+    if (wait == null || wait <= Duration.zero) return;
+    // Keep the disabled badge/countdown live while the two-minute coin
+    // cooldown runs. At zero, reload inventory immediately.
+    _localRetryTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final remaining = economy.localAdRewardWait(AdPlacement.coins50.name);
+      notifyListeners();
+      if (remaining == null || remaining <= Duration.zero) {
+        timer.cancel();
+        _localRetryTimer = null;
+        unawaited(_loadAll());
+      }
+    });
   }
 
   Future<void> _load(AdPlacement placement) async {
@@ -310,13 +427,18 @@ class GoogleRewardedAdService extends RewardedAdService {
 
   @override
   Future<AdResult> show(AdPlacement placement) async {
-    if (_showing) return AdResult.notCompleted;
-    final loaded = _ads.remove(placement);
-    if (loaded == null || !_online) return AdResult.notCompleted;
+    // Recheck every condition at the last possible moment. In particular do
+    // not remove a loaded ad when the network, consent, daily cap, cooldown or
+    // life-cap state changed while it was waiting on screen.
+    if (_disabledReason(placement) != null) return AdResult.notCompleted;
+    final loaded = _ads[placement];
+    if (loaded == null) return AdResult.notCompleted;
+    _ads.remove(placement);
     _showing = true;
     notifyListeners();
     final closed = Completer<bool>();
     var earned = false;
+    var result = AdResult.notCompleted;
     loaded.ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
@@ -330,19 +452,29 @@ class GoogleRewardedAdService extends RewardedAdService {
     try {
       await loaded.ad.show(onUserEarnedReward: (_, _) => earned = true);
       final sdkConfirmed = await rewardOutcome(closed.future, () => earned);
-      if (!sdkConfirmed) return AdResult.notCompleted;
+      if (!sdkConfirmed) return result;
       if (loaded.session case final session?) {
-        return await economy.waitForAdReward(session)
+        result = await economy.waitForAdReward(session)
             ? AdResult.completed
             : AdResult.notCompleted;
+        return result;
       }
-      return economy.grantLocalAdReward(placement.name)
+      result = economy.grantLocalAdReward(placement.name)
           ? AdResult.completed
           : AdResult.notCompleted;
+      return result;
     } catch (_) {
-      return AdResult.notCompleted;
+      result = AdResult.notCompleted;
+      return result;
     } finally {
       _showing = false;
+      runtime.diagnostics.update(
+        'rewarded ${placement.name} show ${result.name}',
+        () => runtime.diagnostics.rewardedShows[placement.name] = AdShowEvent(
+          DateTime.now(),
+          result.name,
+        ),
+      );
       unawaited(_load(placement));
       _scheduleLocalRetry();
       notifyListeners();
@@ -372,4 +504,11 @@ class _LoadedRewardedAd {
 
   final RewardedAd ad;
   final AdRewardSession? session;
+}
+
+String formatAdDuration(Duration duration) {
+  final seconds = (duration.inMilliseconds / 1000).ceil();
+  final minutes = seconds ~/ 60;
+  final rest = seconds % 60;
+  return '${minutes.toString().padLeft(2, '0')}:${rest.toString().padLeft(2, '0')}';
 }

@@ -367,6 +367,23 @@ class PlayerProgress extends ChangeNotifier {
     };
   }
 
+  /// Remaining local rewarded-ad grants for the current UTC day.
+  ///
+  /// This is presentation data only; [grantLocalAdReward] still performs the
+  /// authoritative check inside one transaction immediately after the SDK
+  /// earned-reward callback.
+  int localAdRewardsRemaining(String type) {
+    if (serverEconomy) return 0;
+    _prepareAdRewardDay();
+    final remaining = switch (type) {
+      'coins50' => EconomyConfig.adCoinsDailyLimit - _adCoinsToday,
+      'extraLife' => EconomyConfig.adLivesDailyLimit - _adLivesToday,
+      'rescue' => EconomyConfig.adRescueDailyLimit - _adRescuesToday,
+      _ => 0,
+    };
+    return max(0, remaining);
+  }
+
   /// Remaining local cooldown for a coin ad, or null when no timed retry is
   /// useful (daily cap reached, another reward type, or server economy).
   Duration? localAdRewardWait(String type) {

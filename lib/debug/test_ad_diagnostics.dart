@@ -36,12 +36,41 @@ class TestAdDiagnosticsCard extends StatelessWidget {
             _line('Gizlilik seçenekleri', _b(d.privacyOptionsRequired)),
             _line('Mobile Ads init', d.initResult),
             _line('Banner', d.banner?.toString()),
-            for (final placement in AdPlacement.values)
+            for (final placement in AdPlacement.values) ...[
+              _line('Ödüllü ${placement.name}', ''),
+              _line('  SDK loaded', '${ads.statusFor(placement).sdkLoaded}'),
+              _line('  isReady', '${ads.statusFor(placement).isReady}'),
+              _line('  online', '${ads.statusFor(placement).online}'),
+              _line('  showing', '${ads.statusFor(placement).showing}'),
               _line(
-                'Ödüllü ${placement.name}',
-                '${d.rewarded[placement.name] ?? 'yükleme yok'}'
-                    ' • hazır: ${ads.isReady(placement)}',
+                '  localRewardEligible',
+                '${ads.statusFor(placement).localRewardEligible}',
               ),
+              _line(
+                '  remainingDailyRewards',
+                '${ads.statusFor(placement).remainingDailyRewards}',
+              ),
+              _line(
+                '  cooldownRemaining',
+                ads.statusFor(placement).cooldownRemaining == null
+                    ? '-'
+                    : formatAdDuration(
+                        ads.statusFor(placement).cooldownRemaining!,
+                      ),
+              ),
+              _line(
+                '  disabledReason',
+                ads.statusFor(placement).disabledReason,
+              ),
+              _line(
+                '  son yükleme',
+                ads.statusFor(placement).lastLoad?.toString(),
+              ),
+              _line(
+                '  son gösterim',
+                ads.statusFor(placement).lastShow?.toString(),
+              ),
+            ],
           ],
         ),
       ),

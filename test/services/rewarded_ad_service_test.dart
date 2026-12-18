@@ -76,6 +76,11 @@ void main() {
     );
   });
 
+  test('cooldown labels use a live mm:ss representation', () {
+    expect(formatAdDuration(const Duration(minutes: 1, seconds: 45)), '01:45');
+    expect(formatAdDuration(const Duration(seconds: 1)), '00:01');
+  });
+
   test('a disabled config never starts the SDK or asks for consent', () async {
     final consent = _CountingConsent();
     final runtime = AdsRuntime(AdConfig.disabled, consent);

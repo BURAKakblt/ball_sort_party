@@ -588,18 +588,26 @@ class _GameScreenState extends State<GameScreen> {
               ),
               if (rescue != null && !_won)
                 Positioned.fill(
-                  child: RescueOverlay(
-                    key: ValueKey(_rescueEpoch),
-                    status: rescue,
-                    canAddBottle: _engine.canAddBottle,
-                    adReady: AppScope.adsOf(context)
-                        .isReady(AdPlacement.rescue),
-                    reduceMotion: p.reduceMotion,
-                    onCoinRescue: _coinRescue,
-                    onAdRescue: _adRescue,
-                    onRetry: _retryAfterFailure,
-                    onOutOfLives: _openOutOfLives,
-                    onHome: _leave,
+                  child: ListenableBuilder(
+                    listenable: AppScope.adsOf(context),
+                    builder: (context, _) {
+                      final ads = AppScope.adsOf(context);
+                      return RescueOverlay(
+                        key: ValueKey(_rescueEpoch),
+                        status: rescue,
+                        canAddBottle: _engine.canAddBottle,
+                        adReady: ads.isReady(AdPlacement.rescue),
+                        adDisabledReason: ads.disabledReason(
+                          AdPlacement.rescue,
+                        ),
+                        reduceMotion: p.reduceMotion,
+                        onCoinRescue: _coinRescue,
+                        onAdRescue: _adRescue,
+                        onRetry: _retryAfterFailure,
+                        onOutOfLives: _openOutOfLives,
+                        onHome: _leave,
+                      );
+                    },
                   ),
                 ),
               if (_result != null)

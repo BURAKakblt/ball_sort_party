@@ -337,6 +337,20 @@ void main() {
     });
 
     group('local rewarded ads', () {
+      test(
+        'local progress changes notify listeners used by rewarded-ad readiness',
+        () async {
+          final p = open();
+          final e = service(p);
+          var notifications = 0;
+          e.addListener(() => notifications++);
+
+          expect(p.loseLife(), isTrue);
+          expect(notifications, 1);
+          expect(e.canUseLocalAdReward('extraLife'), isTrue);
+        },
+      );
+
       test('coins are callback-creditable at most five times with a two-minute gap', () async {
         final p = open();
         final e = service(p);

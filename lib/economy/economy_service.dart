@@ -222,6 +222,10 @@ class EconomyService extends ChangeNotifier {
   }
 
   void _onProgressChange() {
+    // Local economy changes (lives, coins, ad counters and cooldowns) are
+    // still public state changes. RewardedAdService listens to this notifier
+    // to refresh button readiness; do not return before notifying it.
+    notifyListeners();
     if (!autoFlush || !isServer || _backend == null || _flushing) return;
     if (progress.pendingEconomyOps.isEmpty) return;
     _schedule(flushDelay);
@@ -429,6 +433,9 @@ class EconomyService extends ChangeNotifier {
   /// economy is enabled. Cloud Functions are never needed for this path.
   bool canUseLocalAdReward(String rewardType) =>
       !isServer && progress.canClaimLocalAdReward(rewardType);
+
+  int localAdRewardsRemaining(String rewardType) =>
+      isServer ? 0 : progress.localAdRewardsRemaining(rewardType);
 
   Duration? localAdRewardWait(String rewardType) =>
       isServer ? null : progress.localAdRewardWait(rewardType);

@@ -109,7 +109,7 @@ class _AdCoinsCard extends StatelessWidget {
             icon: Icons.ondemand_video_rounded,
             height: 48,
             palette: ButtonPalette.purple,
-            badge: ready ? null : 'KULLANILAMIYOR',
+            badge: ready ? null : ads.disabledReason(AdPlacement.coins50),
             onPressed: ready
                 ? () async {
                     final result = await ads.show(AdPlacement.coins50);

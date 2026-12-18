@@ -19,6 +19,7 @@ class RescueOverlay extends StatefulWidget {
     required this.status,
     required this.canAddBottle,
     required this.adReady,
+    this.adDisabledReason = 'REKLAM ŞU AN HAZIR DEĞİL',
     required this.onCoinRescue,
     required this.onAdRescue,
     required this.onRetry,
@@ -32,6 +33,7 @@ class RescueOverlay extends StatefulWidget {
   /// The level's extra-bottle slot is still free.
   final bool canAddBottle;
   final bool adReady;
+  final String adDisabledReason;
   final VoidCallback onCoinRescue;
   final VoidCallback onAdRescue;
   final VoidCallback onRetry;
@@ -236,7 +238,7 @@ class _RescueOverlayState extends State<RescueOverlay>
                             palette: ButtonPalette.purple,
                             badge: widget.adReady
                                 ? null
-                                : 'REKLAM ŞU ANDA KULLANILAMIYOR',
+                                : widget.adDisabledReason,
                             onPressed: widget.adReady && widget.canAddBottle
                                 ? () => _once(widget.onAdRescue)
                                 : null,

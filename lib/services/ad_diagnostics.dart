@@ -28,6 +28,20 @@ class AdLoadEvent {
   }
 }
 
+class AdShowEvent {
+  const AdShowEvent(this.at, this.result);
+
+  final DateTime at;
+  final String result;
+
+  @override
+  String toString() {
+    final time =
+        '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}:${at.second.toString().padLeft(2, '0')}';
+    return '$result $time';
+  }
+}
+
 /// Ad pipeline state for the isolated test app's diagnostics card and its
 /// device log. Normal builds keep the values in memory and never print.
 class AdDiagnostics extends ChangeNotifier {
@@ -39,6 +53,7 @@ class AdDiagnostics extends ChangeNotifier {
   String initResult = 'başlatılmadı';
   AdLoadEvent? banner;
   final Map<String, AdLoadEvent> rewarded = {};
+  final Map<String, AdShowEvent> rewardedShows = {};
 
   /// Device-log output is limited to non-release builds and the isolated test
   /// app, whose build is compile-time gated by [BuildIdentity].
