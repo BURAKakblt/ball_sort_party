@@ -6,6 +6,10 @@ enum AdResult { completed, notCompleted }
 
 const rewardedDismissSafetyTimeout = Duration(minutes: 5);
 const rewardedOpeningTimeout = Duration(seconds: 15);
+// If iOS sends neither a shown nor a failed/dismissed callback, retain the
+// presentation lease briefly. This avoids launching over a controller that
+// is late to report, while still allowing a retry without restarting the app.
+const rewardedPresentationRecoveryTimeout = Duration(seconds: 30);
 
 /// Process-wide guard for native full-screen presenters.  Ownership is a
 /// per-show opaque token, never a service/widget instance.
@@ -67,6 +71,7 @@ class RewardedAdPresenter {
     var settled = false;
     Timer? openingTimer;
     Timer? dismissTimer;
+    Timer? recoveryTimer;
 
     void emit(String name, [AdError? error]) {
       onEvent?.call(
@@ -81,6 +86,7 @@ class RewardedAdPresenter {
     void release() {
       openingTimer?.cancel();
       dismissTimer?.cancel();
+      recoveryTimer?.cancel();
       RewardedPresentationGate.release(owner);
     }
 
@@ -104,14 +110,19 @@ class RewardedAdPresenter {
         if (settled) return;
         opened = true;
         openingTimer?.cancel();
+        recoveryTimer?.cancel();
+        recoveryTimer = null;
         emit('fullscreen opened');
         dismissTimer = Timer(dismissTimeout, () {
           if (settled) return;
-          // The native controller may still be visible. Release the Dart
-          // caller safely, but keep the object alive until a late native
-          // callback can dispose it. No reward is possible on this path.
+          // The native controller may still be visible. Keep the lease until
+          // a late native callback or the short recovery grace period; no
+          // reward is possible on this path.
           emit('dismiss timeout');
-          settle(AdResult.notCompleted, dispose: false);
+          recoveryTimer = Timer(
+            rewardedPresentationRecoveryTimeout,
+            () => settle(AdResult.notCompleted, dispose: false),
+          );
         });
       },
       onAdImpression: (_) {
@@ -145,7 +156,10 @@ class RewardedAdPresenter {
     openingTimer = Timer(openingTimeout, () {
       if (settled || opened) return;
       emit('opening timeout');
-      settle(AdResult.notCompleted, dispose: false);
+      recoveryTimer = Timer(
+        rewardedPresentationRecoveryTimeout,
+        () => settle(AdResult.notCompleted, dispose: false),
+      );
     });
 
     try {

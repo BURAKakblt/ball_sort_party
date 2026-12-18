@@ -19,7 +19,8 @@ export 'rewarded_ad_presenter.dart'
         RewardedAdPresenter,
         RewardedPresentationEvent,
         rewardedDismissSafetyTimeout,
-        rewardedOpeningTimeout;
+        rewardedOpeningTimeout,
+        rewardedPresentationRecoveryTimeout;
 
 /// What a rewarded ad unlocks. Names remain compatible with the future SSV
 /// backend, while the current release applies them on the device.
