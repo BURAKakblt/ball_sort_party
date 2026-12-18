@@ -97,7 +97,6 @@ xcode_args=(
   -configuration Release
   -sdk iphoneos
   -destination generic/platform=iOS
-  -parallelizeTargets NO
   -clonedSourcePackagesDirPath "$repo_root/build/ios/SourcePackages"
   -derivedDataPath "$derived_data"
   -allowProvisioningUpdates
