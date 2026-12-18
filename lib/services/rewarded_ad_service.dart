@@ -434,12 +434,17 @@ class GoogleRewardedAdService extends RewardedAdService
         return;
       }
       if (session case final s?) {
-        await ad.setServerSideOptions(
-          ServerSideVerificationOptions(
-            userId: s.userId,
-            customData: s.customData,
-          ),
-        );
+        try {
+          await ad.setServerSideOptions(
+            ServerSideVerificationOptions(
+              userId: s.userId,
+              customData: s.customData,
+            ),
+          );
+        } catch (_) {
+          ad.dispose();
+          rethrow;
+        }
       }
       if (_ads.containsKey(placement) || !_online) {
         ad.dispose();
