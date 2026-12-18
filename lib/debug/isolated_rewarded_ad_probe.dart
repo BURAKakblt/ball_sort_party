@@ -26,7 +26,6 @@ class _IsolatedRewardedAdProbeState extends State<IsolatedRewardedAdProbe> {
   RewardedAd? _ad;
   bool _loading = false;
   bool _showing = false;
-  Timer? _openingTimer;
   final List<String> _events = <String>[];
   String? _blocked;
   Map<String, dynamic>? _presenter;
@@ -108,65 +107,33 @@ class _IsolatedRewardedAdProbeState extends State<IsolatedRewardedAdProbe> {
   Future<void> _show() async {
     final ad = _ad;
     if (ad == null || _showing) return;
-    if (!RewardedPresentationGate.tryAcquire(this)) {
-      _event('gösterim engellendi: başka sunum aktif');
-      return;
-    }
     setState(() {
       _ad = null;
       _showing = true;
       _blocked = null;
     });
-    _event('show requested');
-    ad.fullScreenContentCallback = FullScreenContentCallback(
-      onAdShowedFullScreenContent: (_) => _event('fullscreen opened'),
-      onAdImpression: (_) => _event('impression received'),
-      onAdFailedToShowFullScreenContent: (ad, error) {
-        _openingTimer?.cancel();
-        ad.dispose();
-        RewardedPresentationGate.release(this);
-        if (!mounted) return;
-        setState(() {
-          _showing = false;
-          _blocked = 'gösterim hatası ${error.code}';
-        });
-        _event(
-          'failed to show code=${error.code} domain=${error.domain} message=${error.message}',
-        );
-        unawaited(_load());
+    final owner = Object();
+    final result = await RewardedAdPresenter.present(
+      ad,
+      owner: owner,
+      onEvent: (event) {
+        final details = event.error == null
+            ? ''
+            : ' code=${event.error!.code} domain=${event.error!.domain} '
+                  'message=${event.error!.message}';
+        _event('${event.name}$details');
       },
-      onAdDismissedFullScreenContent: (ad) {
-        _openingTimer?.cancel();
-        ad.dispose();
-        RewardedPresentationGate.release(this);
-        if (!mounted) return;
-        setState(() => _showing = false);
-        _event('dismissed (ödül uygulanmadı)');
-        unawaited(_load());
-      },
+      onReward: (reward) =>
+          _event('reward earned ${reward.amount} ${reward.type} (ekonomi yok)'),
     );
-    _openingTimer = Timer(const Duration(seconds: 15), () {
-      if (_showing) _event('opening timeout (native callback bekleniyor)');
+    if (!mounted) return;
+    setState(() {
+      _showing = false;
+      _blocked = result == AdResult.completed
+          ? 'test tamamlandı (ekonomi ödülü yok)'
+          : 'test reklamı tamamlanmadı';
     });
-    try {
-      await ad.show(
-        onUserEarnedReward: (_, reward) {
-          _event('reward earned ${reward.amount} ${reward.type} (ekonomi yok)');
-        },
-      );
-      _event('show Future returned');
-    } catch (error) {
-      _openingTimer?.cancel();
-      ad.dispose();
-      RewardedPresentationGate.release(this);
-      if (!mounted) return;
-      setState(() {
-        _showing = false;
-        _blocked = 'show Future hatası';
-      });
-      _event('show Future failed: $error');
-      unawaited(_load());
-    }
+    unawaited(_load());
   }
 
   Future<void> _readPresenter() async {
@@ -186,9 +153,7 @@ class _IsolatedRewardedAdProbeState extends State<IsolatedRewardedAdProbe> {
 
   @override
   void dispose() {
-    _openingTimer?.cancel();
     _ad?.dispose();
-    RewardedPresentationGate.release(this);
     super.dispose();
   }
 

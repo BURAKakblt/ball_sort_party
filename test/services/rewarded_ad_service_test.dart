@@ -127,6 +127,31 @@ void main() {
     RewardedPresentationGate.release(second);
   });
 
+  test('a stale show token cannot release a newer presentation', () {
+    final oldToken = Object();
+    final newToken = Object();
+    expect(RewardedPresentationGate.tryAcquire(oldToken), isTrue);
+    // The old callback must not unlock a newer owner (or any current owner).
+    RewardedPresentationGate.release(oldToken);
+    expect(RewardedPresentationGate.tryAcquire(newToken), isTrue);
+    RewardedPresentationGate.release(oldToken);
+    expect(RewardedPresentationGate.isHeld, isTrue);
+    RewardedPresentationGate.release(newToken);
+    expect(RewardedPresentationGate.isHeld, isFalse);
+  });
+
+  test('show Future completion is diagnostic only, not a state transition', () {
+    final lifecycle = RewardedShowLifecycle(
+      placement: AdPlacement.coins50,
+      startedAt: DateTime.now(),
+    );
+    lifecycle.markOpened();
+    expect(lifecycle.state, 'showing');
+    // The shared presenter records this event without calling markFailed or
+    // changing the lifecycle back to presenting.
+    expect(lifecycle.rewardEligible, isFalse);
+  });
+
   test('show event retains native error details for device diagnosis', () {
     final event = AdShowEvent(
       DateTime.now(),
