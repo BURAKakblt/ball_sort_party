@@ -188,6 +188,13 @@ Bölüm ödülü artık ilerleme belgesine değil, **çözüm kaydına** dayanı
 | `+` | bir ekstra boş şişe (en fazla 1: güçlendirici / kurtarma) |
 | `~L;` | karıştırma sonucu dizilim (şişeler `.` ile) |
 
+**Mekanikler (1.1):** format değişmedi. Gizemli top, kilitli ve buzlu şişe bilgisi kayıttan değil,
+bölüm tanımından gelir (`levels.json` → `mechanics`, Dart `LevelMechanics.encode` ile aynı
+kodlama: `H0.1,3.0;M2=L:B,4=I:3`). Doğrulayıcı kilitli/buzlu şişeye hamleyi, buzun erken
+kullanılmasını, karıştırmayla engelli şişenin değiştirilmesini, gizli topun yerinden oynatılmasını
+veya açığa çıkarılmasını reddeder. Dart ↔ TypeScript eşitliği ortak vaka dosyasıyla denetlenir
+(`functions/test/mechanics_vectors.json`, `tool/mechanics_vectors.dart` üretir).
+
 Geri alma, geri alınan hamleyi kayıttan siler; kayıt her zaman başlangıçtan mevcut tahtaya
 gider. Kayıt yarım kalan denemeyle birlikte saklanır (`LevelRun.proof`); eski kayıtlar
 hamle geçmişinden yeniden kurulur ve tahtaya ulaştığı doğrulanır, aksi halde kayıt "yok" sayılır.

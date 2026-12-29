@@ -30,6 +30,10 @@ void main() {
 
   for (final level in kLevels) {
     group('Level ${level.number}', () {
+      test('fits the project limits (≤ 9 bottles, ≤ 7 types) and its mechanics are valid', () {
+        expect(level.mechanics.validate(level.layout, capacity: level.capacity), isEmpty);
+      });
+
       test('every ball type appears exactly `capacity` times', () {
         final counts = <BallType, int>{};
         for (final b in level.createState().bottles) {
