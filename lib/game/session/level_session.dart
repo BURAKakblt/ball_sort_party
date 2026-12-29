@@ -116,7 +116,7 @@ class LevelSession {
         failId: _failId,
         failureLifeCharged: _failureLifeCharged,
         baseLevelSig:
-            level.sourceSignature ?? LevelRun.signatureOf(level.layout),
+            level.sourceSignature ?? level.signature,
       ),
     );
   }

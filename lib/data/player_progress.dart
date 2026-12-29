@@ -147,7 +147,7 @@ class PlayerProgress extends ChangeNotifier {
       isCleared(level) && _starSigs[level] == _currentSig(level);
 
   static String? _currentSig(int level) => level >= 1 && level <= kLevels.length
-      ? LevelRun.signatureOf(kLevels[level - 1].layout)
+      ? kLevels[level - 1].signature
       : null;
   int get totalStars => _stars.values.fold(0, (a, b) => a + b);
   int get levelCount => kLevels.length;
@@ -605,7 +605,7 @@ class PlayerProgress extends ChangeNotifier {
 
   /// Signature of each level's current layout.
   static Map<int, String> get currentLevelSigs => {
-    for (final l in kLevels) l.number: LevelRun.signatureOf(l.layout),
+    for (final l in kLevels) l.number: l.signature,
   };
 
   /// Progress that may be synced (no economy values).

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'ball_type.dart';
 import 'game_state.dart';
+import 'mechanics.dart';
 import 'solution_proof.dart';
 import 'solver.dart';
 
@@ -12,6 +13,12 @@ enum InvalidReason {
   sourceComplete,
   targetFull,
   mismatch,
+
+  /// The bottle is locked until its key balls are complete.
+  locked,
+
+  /// The bottle is frozen until enough transfers were made.
+  frozen,
 }
 
 /// Outcome of tapping a bottle.
@@ -119,8 +126,18 @@ class GameEngine {
   /// True when the player cannot make any move (and the puzzle isn't solved).
   bool get isStuck => !isSolved && !_state.hasValidMoves;
 
+  /// Why bottle [index] can't take part in a move right now, if blocked.
+  InvalidReason? blockedReason(int index) {
+    if (!_state.isBlocked(index)) return null;
+    return _state.modifiers[index] is IceModifier
+        ? InvalidReason.frozen
+        : InvalidReason.locked;
+  }
+
   InvalidReason? validate(int from, int to) {
     if (from == to) return InvalidReason.sameBottle;
+    final blocked = blockedReason(from) ?? blockedReason(to);
+    if (blocked != null) return blocked;
     if (_state.isEmpty(from)) return InvalidReason.sourceEmpty;
     if (_state.isComplete(from)) return InvalidReason.sourceComplete;
     if (_state.isFull(to)) return InvalidReason.targetFull;
@@ -134,6 +151,8 @@ class GameEngine {
     if (isSolved || index < 0 || index >= _state.bottleCount) return null;
     final sel = _selected;
     if (sel == null) {
+      final blocked = blockedReason(index);
+      if (blocked != null) return MoveRejected(index, blocked);
       if (_state.isEmpty(index)) {
         return MoveRejected(index, InvalidReason.sourceEmpty);
       }
@@ -230,31 +249,49 @@ class GameEngine {
   /// Randomly redistributes balls of unfinished bottles, keeping each bottle's
   /// fill level, and guarantees the result is solvable and not already solved.
   /// Returns false if no valid shuffle was found.
+  ///
+  /// Mechanics are never bypassed: completed and BLOCKED bottles (locked,
+  /// frozen) are left untouched, and mystery balls stay exactly where they
+  /// are, so a shuffle can neither unlock, thaw nor reveal anything.
   bool shuffle(Random random, {int attempts = 40}) {
     if (isSolved) return false;
-    final locked = <int>{
+    // Mystery balls the player hasn't seen, plus those still hidden in the
+    // replay of the record (a reveal that was undone is not in the record,
+    // and the server must accept this shuffle too).
+    final record = proof;
+    final pinned = <BallPos>{
+      ..._state.hidden,
+      ...?(record == null ? null : SolutionProof.replayFrom(_initial, record)?.hidden),
+    };
+    final fixed = <int>{
       for (var i = 0; i < _state.bottleCount; i++)
-        if (_state.isComplete(i)) i,
+        if (_state.isComplete(i) || _state.isBlocked(i)) i,
     };
     final pool = <BallType>[
       for (var i = 0; i < _state.bottleCount; i++)
-        if (!locked.contains(i)) ..._state.bottles[i],
+        if (!fixed.contains(i))
+          for (var k = 0; k < _state.bottles[i].length; k++)
+            if (!pinned.contains((i, k))) _state.bottles[i][k],
     ];
     for (var a = 0; a < attempts; a++) {
       pool.shuffle(random);
       var cursor = 0;
       final next = <List<BallType>>[];
       for (var i = 0; i < _state.bottleCount; i++) {
-        if (locked.contains(i)) {
-          next.add(_state.bottles[i]);
+        final bottle = _state.bottles[i];
+        if (fixed.contains(i)) {
+          next.add(bottle);
         } else {
-          final n = _state.bottles[i].length;
-          next.add(pool.sublist(cursor, cursor + n));
-          cursor += n;
+          next.add([
+            for (var k = 0; k < bottle.length; k++)
+              pinned.contains((i, k)) ? bottle[k] : pool[cursor++],
+          ]);
         }
       }
-      final candidate = GameState(next, capacity: _state.capacity);
+      final candidate = _state.withBottles(next);
       if (candidate.isSolved) continue;
+      // Completing a bottle reveals its balls: a shuffle must not do that.
+      if (pinned.any((p) => candidate.isComplete(p.$1))) continue;
       if (candidate.canonicalKey == _state.canonicalKey) continue;
       if (!solver.isSolvable(candidate)) continue;
       _state = candidate;

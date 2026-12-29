@@ -1,6 +1,7 @@
 import '../engine/failure_monitor.dart';
 import '../engine/game_engine.dart';
 import '../engine/game_state.dart';
+import '../engine/mechanics.dart';
 import '../engine/solution_proof.dart';
 import '../levels/level.dart';
 
@@ -25,6 +26,8 @@ class LevelRun {
     this.rev = 0,
     this.updatedAtMs,
     this.proof,
+    this.transfers,
+    this.hidden,
   });
 
   /// Signature of a level's starting layout. Saved with every attempt so an
@@ -53,6 +56,8 @@ class LevelRun {
       failureLifeCharged: failed ? failureLifeCharged : false,
       levelSig: signatureOf(engine.initialState.toLayout()),
       proof: engine.proof,
+      transfers: engine.state.transfers,
+      hidden: engine.state.hidden.toList(),
     );
   }
 
@@ -96,6 +101,14 @@ class LevelRun {
   /// written before it existed; then rebuilt from [history] when possible).
   final String? proof;
 
+  /// Successful transfers counted by ice (null in saves written before
+  /// mechanics existed: then 0, those levels have no ice).
+  final int? transfers;
+
+  /// Mystery balls still hidden on [layout] (null in older saves: nothing
+  /// hidden). Revealed balls are never hidden again, also after undo.
+  final List<BallPos>? hidden;
+
   /// Same attempt with a new revision / timestamp.
   LevelRun stamped(int rev, int updatedAtMs) => LevelRun(
     status: status,
@@ -112,6 +125,8 @@ class LevelRun {
     rev: rev,
     updatedAtMs: updatedAtMs,
     proof: proof,
+    transfers: transfers,
+    hidden: hidden,
   );
 
   bool get isFailed => status == LevelStatus.failed;
@@ -131,6 +146,8 @@ class LevelRun {
     rev: rev,
     updatedAtMs: updatedAtMs,
     proof: proof,
+    transfers: transfers,
+    hidden: hidden,
   );
 
   /// Rebuilds the engine for [level].
@@ -138,13 +155,23 @@ class LevelRun {
     final attempt = _attemptLevel(level);
     return GameEngine.restore(
       attempt.createState(),
-      current: GameState.parse(layout, capacity: attempt.capacity),
+      current: currentState(attempt),
       history: history,
       moveCount: moveCount,
       extraBottlesAdded: extraBottlesAdded,
       proof: proofFor(level),
     );
   }
+
+  /// The saved board with the level's mechanics and their saved progress.
+  GameState currentState(Level level) => GameState.parse(
+    layout,
+    capacity: level.capacity,
+    mechanics: LevelMechanics(
+      modifiers: level.mechanics.modifiers,
+      hidden: hidden ?? const [],
+    ),
+  )._withTransfers(transfers ?? 0);
 
   Level _attemptLevel(Level fallback) => startLayout == null
       ? fallback
@@ -153,6 +180,7 @@ class LevelRun {
           layout: startLayout!,
           par: fallback.par,
           capacity: fallback.capacity,
+          mechanics: fallback.mechanics,
         );
 
   /// A record that provably leads from [level]'s start to [layout]: the saved
@@ -161,9 +189,13 @@ class LevelRun {
   /// a win can't be verified by the server.
   String? proofFor(Level level) {
     final attemptLevel = _attemptLevel(level);
-    bool reaches(String p) =>
-        SolutionProof.replay(attemptLevel, p)?.toLayout().join('|') ==
-        layout.join('|');
+    // The record must lead to this board AND to the same ice progress.
+    bool reaches(String p) {
+      final end = SolutionProof.replay(attemptLevel, p);
+      return end != null &&
+          end.toLayout().join('|') == layout.join('|') &&
+          (attemptLevel.mechanics.modifiers.isEmpty || end.transfers == (transfers ?? 0));
+    }
     if (proof != null) return reaches(proof!) ? proof : null;
     if (extraBottlesAdded > 1) return null;
     // An extra bottle commutes with the moves around it, so it can lead.
@@ -179,8 +211,8 @@ class LevelRun {
     try {
       final start = _attemptLevel(level).createState();
       final base = level.createState();
-      final state = GameState.parse(layout, capacity: level.capacity);
-      if (baseLevelSig != null && baseLevelSig != signatureOf(level.layout)) {
+      final state = currentState(level);
+      if (baseLevelSig != null && baseLevelSig != level.signature) {
         return false;
       }
       if (baseLevelSig == null &&
@@ -204,6 +236,14 @@ class LevelRun {
         return false;
       }
       if (moveCount < 0 || state.isSolved) return false;
+      if ((transfers ?? 0) < 0) return false;
+      // Mystery balls can only stay where the level put them.
+      final hiddenNow = hidden ?? const [];
+      final hiddenAtStart = level.mechanics.hidden.toSet();
+      if (hiddenNow.any((p) => !hiddenAtStart.contains(p) ||
+          state.bottles[p.$1][p.$2] != base.bottles[p.$1][p.$2])) {
+        return false;
+      }
       if (levelSig != null) return levelSig == signatureOf(start.toLayout());
       // Older save without a signature: accept only if undoing its history
       // leads back exactly to this level's start (proves same layout).
@@ -242,6 +282,9 @@ class LevelRun {
     if (proof != null) 'proof': proof,
     if (startLayout != null) 'start': startLayout,
     if (baseLevelSig != null) 'baseSig': baseLevelSig,
+    if ((transfers ?? 0) > 0) 'xfer': transfers,
+    if (hidden != null && hidden!.isNotEmpty)
+      'hidden': [for (final (b, k) in hidden!) [b, k]],
   };
 
   static LevelRun? fromJson(Object? json) {
@@ -275,9 +318,28 @@ class LevelRun {
         rev: (json['rev'] as num?)?.toInt() ?? 0,
         updatedAtMs: (json['at'] as num?)?.toInt(),
         proof: json['proof'] is String ? json['proof'] as String : null,
+        transfers: (json['xfer'] as num?)?.toInt(),
+        hidden: json['hidden'] == null
+            ? null
+            : [
+                for (final p in json['hidden'] as List)
+                  ((p as List)[0] as int, p[1] as int),
+              ],
       );
     } catch (_) {
       return null;
     }
   }
+}
+
+extension on GameState {
+  GameState _withTransfers(int n) => n == transfers
+      ? this
+      : GameState(
+          bottles,
+          capacity: capacity,
+          modifiers: modifiers,
+          transfers: n,
+          hidden: hidden,
+        );
 }
