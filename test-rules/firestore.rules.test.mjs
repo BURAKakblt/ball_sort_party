@@ -42,7 +42,7 @@ test('owner can sync a valid abandoned-run tombstone', async () => {
     setDoc(progressDoc('alice'), progress({ runDeletes: { 1: 123 } })),
   );
   await assertFails(
-    setDoc(progressDoc('alice'), progress({ runDeletes: { 51: 123 } })),
+    setDoc(progressDoc('alice'), progress({ runDeletes: { 201: 123 } })),
   );
 });
 
@@ -65,9 +65,17 @@ test('economy fields cannot be smuggled into progress', async () => {
   await assertFails(setDoc(progressDoc('alice'), progress({ lives: 99 })));
 });
 
+test('progress can include level 200 and the campaign completion marker', async () => {
+  await assertSucceeds(setDoc(progressDoc('alice'), progress({
+    unlockedLevel: 201,
+    levels: { 51: { stars: 1 }, 200: { stars: 3 } },
+    runDeletes: { 200: 123 },
+  })));
+});
+
 test('invalid progress is rejected', async () => {
-  await assertFails(setDoc(progressDoc('alice'), progress({ unlockedLevel: 99 })));
-  await assertFails(setDoc(progressDoc('alice'), progress({ levels: { 51: { stars: 3, sig: 'x' } } })));
+  await assertFails(setDoc(progressDoc('alice'), progress({ unlockedLevel: 202 })));
+  await assertFails(setDoc(progressDoc('alice'), progress({ levels: { 201: { stars: 3, sig: 'x' } } })));
   await assertFails(setDoc(progressDoc('alice'), progress({ schema: 2 })));
   await assertFails(setDoc(progressDoc('alice'), progress({ serverUpdatedAt: 5 })));
   await assertFails(setDoc(doc(db('alice'), 'users/alice/progress/other'), progress()));

@@ -187,7 +187,7 @@ export function checkIssuedAt(issuedAtMs: number | undefined, now: number): void
 }
 
 export function levelReward(level: number): number {
-  const n = cfg.levelCount;
+  const n = Math.min(cfg.levelCount, 50); // Preserve original rewards.
   if (n <= 1) return cfg.levelRewardMin;
   const t = Math.min(1, Math.max(0, (level - 1) / (n - 1)));
   // Dart's round() rounds half away from zero; values here are positive.

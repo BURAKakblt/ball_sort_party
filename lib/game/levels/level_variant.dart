@@ -6,7 +6,7 @@ import 'level.dart';
 
 /// Creates a safe starting board for a new attempt.
 ///
-/// Tutorial levels stay fixed so their teaching sequence is stable. Later
+/// Tutorial levels stay fixed so their teaching sequence is stable. L6–50
 /// levels use the same fill levels, ball count and capacity, but a bounded
 /// solver-checked redistribution of unfinished bottles. [GameEngine.shuffle]
 /// only returns success after its solver finds a solution, so a failed search
@@ -17,7 +17,8 @@ class LevelVariantFactory {
   static final _last = <int, String>{};
 
   static Level forNewAttempt(Level level, {Random? random, int attempts = 12}) {
-    if (level.number <= 5) return level;
+    // Keep the authored puzzles and exact move targets for the new campaign.
+    if (level.number <= 5 || level.number >= 51) return level;
     final rng = random ?? Random.secure();
     final base = level.createState();
     final originalKey = _equivalenceKey(base);

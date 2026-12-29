@@ -31,6 +31,12 @@ void main() {
     }
   });
 
+  test('the extension keeps its exact puzzle and move target on retries', () {
+    for (final level in kLevels.skip(50)) {
+      expect(LevelVariantFactory.forNewAttempt(level), same(level));
+    }
+  });
+
   test('ten new entries avoid repeating the same combination', () {
     LevelVariantFactory.resetForTests();
     final level = kLevels[9];

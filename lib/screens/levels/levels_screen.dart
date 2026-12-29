@@ -15,7 +15,7 @@ import '../../game/levels/level_data.dart';
 import '../game/launch.dart';
 import '../home/top_bar.dart';
 
-/// Level select: 50 levels grouped by difficulty band, scrolls to the
+/// Level select: 200 levels grouped by difficulty band, scrolls to the
 /// player's current level on open.
 class LevelsScreen extends StatefulWidget {
   const LevelsScreen({super.key});
@@ -270,6 +270,9 @@ class _BandHeader extends StatelessWidget {
       LevelBand.medium: AppColors.gold,
       LevelBand.mediumHard: Color(0xFFFF9A5C),
       LevelBand.hard: AppColors.pink,
+      LevelBand.expert: Color(0xFF69DCFF),
+      LevelBand.master: Color(0xFFC89AFF),
+      LevelBand.legend: Color(0xFFFFD56C),
     };
     final accent = accents[band]!;
     return Padding(

@@ -22,7 +22,7 @@ flutter test
 ```
 lib/
   game/engine/     Saf Dart kurallar motoru (GameState, GameEngine, Solver) – animasyondan bağımsız
-  game/levels/     50 seviye (level_data.dart), zorluk bantları, Level modeli, difficulty.dart
+  game/levels/     200 seviye (level_data.dart), zorluk bantları, Level modeli, difficulty.dart
   game/render/     Prosedürel 2.5D top çizimi (görsel dosya yok)
   game/flame/      Flame tahtası: şişeler, toplar, animasyonlar, parçacıklar
   data/            PlayerProgress (kayıt), EconomyConfig (tüm fiyat/ödüller), GiftConfig (hediye olasılıkları)
@@ -34,14 +34,20 @@ tool/level_tool.dart   Seviye üretici + BFS ile optimum hamle (par) hesaplayıc
 tool/gen_audio.dart    Tüm müzik ve efektleri sıfırdan sentezler (assets/audio/CREDITS.md)
 tool/level_metrics.dart  Seviye zorluk raporu (par, durum sayısı, çıkmaz %, sıradan oyuncu başarı %)
 tool/level_search.dart   Zorluk hedefine uyan dizilim arar
-tool/level_gen.dart      50 seviyeyi gruplar halinde üretir (kanıtlanmış çözülebilirlik, tekrar/benzerlik filtresi)
+tool/level_gen.dart      200 seviyeyi gruplar halinde üretir (kanıtlanmış çözülebilirlik, tekrar/benzerlik filtresi)
 lib/economy/           EconomyService: yerel ↔ sunucu ekonomisi, çevrimdışı kuyruk
 functions/             Cloud Functions (TypeScript): sunucu otoriteli ekonomi
 ```
 
 ## Seviyeler
 
-50 seviye, 5 zorluk bandı: Başlangıç (1–5), Kolay (6–10), Orta (11–20), Orta-Zor (21–35), Zor (36–50).
+200 seviye, 8 zorluk bandı: Başlangıç (1–5), Kolay (6–10), Orta (11–20), Orta-Zor (21–35), Zor (36–50), Uzman (51–100), Usta (101–150), Efsane (151–200).
+
+51–200 arasında her onlu grubun altıncı bölümünde hedef kısalır. Grup en uzun çözümle biter.
+Başlangıç dizilimleri bu bölümlerde sabittir. İlk 50 bölümün ödülleri korunur, sonrasında ilk
+tamamlamada 50 altın verilir. Yayından önce güncel Firestore kurallarını emülatörde
+sınayın ve dağıtın. 200. bölüm bitince açılan bölüm sayacı 201 olur.
+
 Her seviye çözücüyle kanıtlanmış çözülebilir (durum sınırına takılmadan), `par` gerçek en kısa çözümdür.
 Zorluk, simüle edilmiş "sıradan oyuncu" başarı oranı (bir tahmin, gerçek oyuncu verisi değil),
 en kısa çözüm uzunluğu ve çıkmaz durum yoğunluğu ile ayarlandı: `dart run tool/level_metrics.dart`.
