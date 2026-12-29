@@ -22,7 +22,7 @@ flutter test
 ```
 lib/
   game/engine/     Saf Dart kurallar motoru (GameState, GameEngine, Solver) – animasyondan bağımsız
-  game/levels/     200 seviye (level_data.dart), zorluk bantları, Level modeli, difficulty.dart
+  game/levels/     Bölüm kataloğu (level_catalog.dart), paketler (packs/), zorluk bantları, Level modeli, difficulty.dart
   game/render/     Prosedürel 2.5D top çizimi (görsel dosya yok)
   game/flame/      Flame tahtası: şişeler, toplar, animasyonlar, parçacıklar
   data/            PlayerProgress (kayıt), EconomyConfig (tüm fiyat/ödüller), GiftConfig (hediye olasılıkları)
@@ -41,12 +41,28 @@ functions/             Cloud Functions (TypeScript): sunucu otoriteli ekonomi
 
 ## Seviyeler
 
-200 seviye, 8 zorluk bandı: Başlangıç (1–5), Kolay (6–10), Orta (11–20), Orta-Zor (21–35), Zor (36–50), Uzman (51–100), Usta (101–150), Efsane (151–200).
+Bölümler 50'lik **paketler** halinde yayınlanır (`lib/game/levels/packs/`); şu an 200 bölüm,
+8 zorluk bandı: Başlangıç (1–5), Kolay (6–10), Orta (11–20), Orta-Zor (21–35), Zor (36–50),
+Uzman (51–100), Usta (101–150), Efsane (151–200). 200 kalıcı bir sınır değildir.
 
-51–200 arasında her onlu grubun altıncı bölümünde hedef kısalır. Grup en uzun çözümle biter.
-Başlangıç dizilimleri bu bölümlerde sabittir. İlk 50 bölümün ödülleri korunur, sonrasında ilk
-tamamlamada 50 altın verilir. Yayından önce güncel Firestore kurallarını emülatörde
-sınayın ve dağıtın. 200. bölüm bitince açılan bölüm sayacı 201 olur.
+- **Tek kaynak:** `LevelCatalog` (`kLevelPacks`). Bölüm sayısına bağlı her şey (ilerleme, kilitler,
+  seviye listesi, sunucu kopyası, Firestore kuralları) buradan okunur.
+- **Yeni paket eklemek:** `packs/` altına sonraki aralığı (ör. `pack_0201_0250.dart`) ekleyin,
+  `kLevelPacks` sonuna bağlayın, `dart run tool/export_levels.dart` çalıştırın (levels.json,
+  çözüm fikstürü ve `firestore.rules` içindeki ÜRETİLMİŞ blok yenilenir). Bölüm numaraları kalıcı
+  kimliktir: asla yeniden numaralanmaz, araya bölüm eklenmez.
+- **Yayın sırası:** yeni kurallar (ve kullanılıyorsa functions) uygulama güncellemesinden ÖNCE
+  deploy edilir. Kurallar yalnızca yayınlanmış bölümlere ve `maxLevel() + 1` açılma işaretine
+  izin verir.
+- **İlerleme:** son bölümü bitiren oyuncunun açılma işareti `son + 1` olarak saklanır; yeni paket
+  gelince o bölüm otomatik açılır. Bu arada "Yeni bölümler çok yakında!" gösterilir ve tüm
+  bölümler tekrar oynanabilir. İlk tamamlama ödülü bölüm başına bir kezdir; ilk 50 bölümde
+  20→50 artar, sonrasında her yeni bölümde 50 altındır.
+- **Eski sürümler:** bulut eşitlemesi, uygulamanın henüz bilmediği bölümlerin kayıtlarını olduğu
+  gibi geri yazar; eski bir cihaz yeni bölümlerdeki ilerlemeyi silemez (kurallar da gerilemeyi
+  reddeder).
+- **Ritim:** her 10. bölüm grup finali, her 50. bölüm kilometre taşı, grubun 6. bölümü nefes
+  aldıran bölümdür (`LevelRhythm`). Zorluk doğrusal ve sonsuz artmaz.
 
 Her seviye çözücüyle kanıtlanmış çözülebilir (durum sınırına takılmadan), `par` gerçek en kısa çözümdür.
 Zorluk, simüle edilmiş "sıradan oyuncu" başarı oranı (bir tahmin, gerçek oyuncu verisi değil),

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/synthetic_catalog.dart';
+
 Future<PlayerProgress> _progress({int cleared = 0}) async {
   SharedPreferences.setMockInitialValues({});
   final p = await PlayerProgress.load();
@@ -91,5 +93,21 @@ void main() {
       expect(_tile(n), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('1000 levels: the list builds tiles lazily and shows the coming-soon message at the end', (tester) async {
+    LevelCatalog.debugOverride(syntheticCatalog(1000));
+    addTearDown(() => LevelCatalog.debugOverride(null));
+    final p = await _progress(cleared: 1000);
+    await _pump(tester, p, const Size(390, 844));
+    // Only the visible part of the grid exists, not 1000 tiles.
+    expect(find.bySemanticsLabel(RegExp(r'^Bölüm \d+')).evaluate().length, lessThan(120));
+    // It opens at the end of the list; scroll back up to the progress card.
+    await tester.scrollUntilVisible(find.text('1000 / 1000 bölüm'), -3000, scrollable: find.byType(Scrollable).first);
+    expect(find.text('1000 / 1000 bölüm'), findsOneWidget);
+    expect(find.text(LevelCatalog.comingSoonMessage), findsOneWidget);
+    expect(find.text('TEKRAR OYNA'), findsOneWidget);
+    await tester.scrollUntilVisible(_tile(1000), 3000, scrollable: find.byType(Scrollable).first);
+    expect(_tile(1000), findsOneWidget);
   });
 }

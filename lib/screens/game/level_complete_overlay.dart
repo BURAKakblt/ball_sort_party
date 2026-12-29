@@ -217,7 +217,7 @@ class _LevelCompleteOverlayState extends State<LevelCompleteOverlay>
                           const Padding(
                             padding: EdgeInsets.only(bottom: 4),
                             child: Text(
-                              'Tüm bölümleri bitirdin! Yeni bölümler yakında.',
+                              'Tüm bölümleri bitirdin! ${LevelCatalog.comingSoonMessage}',
                               textAlign: TextAlign.center,
                               style: AppText.label,
                             ),

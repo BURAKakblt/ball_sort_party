@@ -32,7 +32,7 @@ import { logger, setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, onRequest, type CallableRequest } from 'firebase-functions/v2/https';
 
 import * as eco from './economy';
-import { PROOF_LIMITS } from './verify';
+import { LEVEL_COUNT, PROOF_LIMITS } from './verify';
 
 initializeApp();
 // Low-cost DEV limits, all explicit (no reliance on defaults):
@@ -147,7 +147,7 @@ function clearedLevels(snap: DocumentSnapshot | undefined): Map<string, number> 
   if (!levels || typeof levels !== 'object') return out;
   for (const [k, v] of Object.entries(levels as Record<string, unknown>)) {
     const n = Number(k);
-    if (!Number.isInteger(n) || n < 1 || n > eco.cfg.levelCount) continue;
+    if (!Number.isInteger(n) || n < 1 || n > LEVEL_COUNT) continue;
     const stars = (v as { stars?: unknown } | null)?.stars;
     out.set(k, typeof stars === 'number' ? Math.min(3, Math.max(1, Math.floor(stars))) : 1);
   }
@@ -347,7 +347,7 @@ export const rescueWithCoins = callable('rescueWithCoins', async (req) => {
   const uid = caller(req);
   const d = payload(req.data, ['requestId', 'level', 'issuedAtMs']);
   const id = requestId(d.requestId);
-  const level = int(d.level, 'level', 1, eco.cfg.levelCount);
+  const level = int(d.level, 'level', 1, LEVEL_COUNT);
   return runSingle('rescueWithCoins', uid, id, { level }, (s, now) => eco.purchase(s, 'rescue', now), issuedAt(d.issuedAtMs));
 });
 
@@ -606,7 +606,7 @@ function parseOps(v: unknown): OpIn[] {
       type,
       issued,
       params: {
-        level: int(base.level, 'level', 1, eco.cfg.levelCount),
+        level: int(base.level, 'level', 1, LEVEL_COUNT),
         stars: int(base.stars, 'stars', 1, 3),
         proof: base.proof,
       },

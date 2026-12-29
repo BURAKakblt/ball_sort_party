@@ -132,7 +132,7 @@ void main() {
     });
 
     test('bands get harder: lower win rate AND longer optimal solutions', () {
-      const bands = LevelBand.values;
+      final bands = LevelBand.values;
       for (var i = 1; i < bands.length; i++) {
         expect(avg(band(bands[i])), lessThan(avg(band(bands[i - 1]))), reason: '${bands[i]}');
         expect(parAvg(bands[i]), greaterThan(parAvg(bands[i - 1])), reason: '${bands[i]} par');

@@ -275,7 +275,10 @@ void main() {
       expect(json['startingUndos'], EconomyConfig.startingUndos);
       expect(json['maxLives'], EconomyConfig.maxLives);
       expect(json['lifeRegenMinutes'], EconomyConfig.lifeRegen.inMinutes);
-      expect(json['levelCount'], kLevels.length);
+      // The level count has one source: the catalog (functions read it from
+      // the generated levels.json), never a second hand-kept number.
+      expect(json.containsKey('levelCount'), isFalse);
+      expect(json['levelRewardRampLevels'], EconomyConfig.levelRewardRampLevels);
       expect(json['levelRewardMin'], EconomyConfig.levelRewardMin);
       expect(json['levelRewardMax'], EconomyConfig.levelRewardMax);
       expect(json['dailyLoginReward'], EconomyConfig.dailyLoginReward);

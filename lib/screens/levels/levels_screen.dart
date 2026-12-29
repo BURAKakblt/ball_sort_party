@@ -246,6 +246,14 @@ class _ProgressCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (allDone) ...[
+              const SizedBox(height: 10),
+              const Text(
+                LevelCatalog.comingSoonMessage,
+                textAlign: TextAlign.center,
+                style: AppText.label,
+              ),
+            ],
           ],
         ),
       ),
@@ -274,7 +282,12 @@ class _BandHeader extends StatelessWidget {
       LevelBand.master: Color(0xFFC89AFF),
       LevelBand.legend: Color(0xFFFFD56C),
     };
-    final accent = accents[band]!;
+    // Bands added by future packs cycle through the existing accents.
+    final accent =
+        accents[band] ??
+        accents.values.elementAt(
+          LevelBand.values.indexOf(band) % accents.length,
+        );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
       child: Row(
