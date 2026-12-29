@@ -3,6 +3,7 @@ import 'package:ball_sort_party/data/economy_config.dart';
 import 'package:ball_sort_party/data/player_progress.dart';
 import 'package:ball_sort_party/game/engine/failure_monitor.dart';
 import 'package:ball_sort_party/game/flame/ball_sort_game.dart';
+import 'package:ball_sort_party/game/flame/components/ball_component.dart';
 import 'package:ball_sort_party/game/levels/level.dart';
 import 'package:ball_sort_party/game/levels/level_data.dart';
 import 'package:ball_sort_party/game/engine/game_state.dart';
@@ -164,6 +165,17 @@ void main() {
     await h.tapText('200 ALTINLA KURTAR');
     await h.tapText('200 ALTINA AL'); // confirmation
     expect(h.progress.coins, EconomyConfig.startingCoins - 200);
+    final balls = h.game.children.whereType<BallComponent>().toList();
+    expect(balls, hasLength(6));
+    for (final ball in balls) {
+      final center = Offset(ball.position.x, ball.position.y);
+      expect(
+        List.generate(5, h.game.bottleRect).any(
+          (rect) => rect.deflate(ball.radius).contains(center),
+        ),
+        isTrue,
+      );
+    }
     expect(h.game.engine.state.bottleCount, 5);
     expect(find.text('HAMLE KALMADI!'), findsNothing);
     expect(h.progress.isLevelFailed(1), isFalse);

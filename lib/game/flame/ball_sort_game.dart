@@ -196,14 +196,13 @@ class BallSortGame extends FlameGame {
         ..hitPadding = _hitPadding;
       for (var k = 0; k < _balls[i].length; k++) {
         final ball = _balls[i][k]..resize(_d);
-        final target = engine.selected == i && k == _balls[i].length - 1
-            ? _liftPos(i)
-            : _slot(i, k);
-        if (animate) {
+        final selected = engine.selected == i && k == _balls[i].length - 1;
+        final target = selected ? _liftPos(i) : _slot(i, k);
+        if (animate && !isAnimatingTransfer && !reduceMotion()) {
           ball.moveTo(target, duration: 0.35);
-          if (target == _liftPos(i)) ball.lifted = true;
+          ball.lifted = selected;
         } else {
-          ball.position = target;
+          ball.placeAfterResize(target, selected: selected);
         }
       }
     }
@@ -345,14 +344,20 @@ class BallSortGame extends FlameGame {
   }
 
   /// Adds an empty bottle and slides everything into the new layout.
-  bool addExtraBottle() {
+  bool addExtraBottle() => _addExtraBottle(animate: true);
+
+  // The rescue overlay is about to restore the toolbar and resize the board.
+  // Do not start a visible slide towards the temporary, taller layout.
+  bool addRescueBottle() => _addExtraBottle(animate: false);
+
+  bool _addExtraBottle({required bool animate}) {
     if (_celebrating) return false;
     _dropSelection();
     if (!engine.addExtraBottle()) return false;
     _computeLayout(engine.state.bottleCount);
     _addBottle(engine.state.bottleCount - 1);
     _balls.add([]);
-    _relayout(animate: true);
+    _relayout(animate: animate);
     listener.onChanged?.call();
     return true;
   }

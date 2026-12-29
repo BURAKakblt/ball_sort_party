@@ -243,6 +243,24 @@ class BallComponent extends PositionComponent {
     _spinElapsed = 0;
   }
 
+  /// A resize invalidates every absolute destination in the old canvas.
+  /// Keep a live transfer and its landing callbacks, including win detection.
+  /// For a layout slide or rebound there is no remaining gameplay callback.
+  void placeAfterResize(Vector2 target, {required bool selected}) {
+    if (_pendingSettle != null && _queue.isNotEmpty) {
+      final delta = target - _queue.last.target;
+      position.add(delta);
+      _queue.first.start.add(delta);
+      for (final segment in _queue) {
+        segment.target.add(delta);
+      }
+      return;
+    }
+    _queue.clear();
+    position.setFrom(target);
+    lifted = selected;
+  }
+
   /// Plain move (used for re-layouts).
   void moveTo(Vector2 target, {double duration = 0.3}) {
     lifted = false;

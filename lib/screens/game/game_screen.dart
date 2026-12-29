@@ -358,7 +358,7 @@ class _GameScreenState extends State<GameScreen> {
           : await _economy.payRescue(widget.level.number, id);
       if (!mounted) return;
       if (outcome == EconomyOutcome.success &&
-          _session.applyPaidRescue(_game.addExtraBottle)) {
+          _session.applyPaidRescue(_game.addRescueBottle)) {
         _audio.play(Sfx.purchase);
         await _afterRescueAction();
       } else if (outcome != EconomyOutcome.success &&
@@ -372,7 +372,7 @@ class _GameScreenState extends State<GameScreen> {
     // One atomic, idempotent write: coins + extra bottle + saved board.
     final result = _session.paidRescue(
       EconomyConfig.rescueWithCoinsPrice,
-      _game.addExtraBottle,
+      _game.addRescueBottle,
     );
     if (result == PurchaseResult.success) {
       _audio.play(Sfx.purchase);
@@ -388,7 +388,7 @@ class _GameScreenState extends State<GameScreen> {
     if (await ads.show(AdPlacement.rescue) != AdResult.completed || !mounted) {
       return;
     }
-    if (_engine.canAddBottle && _game.addExtraBottle()) {
+    if (_engine.canAddBottle && _game.addRescueBottle()) {
       await _afterRescueAction();
     }
   }
