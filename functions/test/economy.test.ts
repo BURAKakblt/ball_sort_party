@@ -25,6 +25,8 @@ test('new wallet matches the shared starting values', () => {
 test('level reward scales 20 → 50 like the app', () => {
   assert.equal(eco.levelReward(1), 20);
   assert.equal(eco.levelReward(50), 50);
+  assert.equal(eco.levelReward(51), 50);
+  assert.equal(eco.levelReward(200), 50);
   assert.equal(eco.levelReward(25), Math.round(20 + 30 * (24 / 49)));
 });
 
@@ -173,7 +175,7 @@ test('fake completions are refused: empty, partial, wrong level, garbage', () =>
   assert.equal(verifySolution(4, sol).ok, false, 'a solution of another level');
   assert.deepEqual(verifySolution(3, 'xx'), { ok: false, reason: 'malformed' });
   assert.deepEqual(verifySolution(3, '0'), { ok: false, reason: 'malformed' });
-  assert.deepEqual(verifySolution(99, sol), { ok: false, reason: 'unknown-level' });
+  assert.deepEqual(verifySolution(201, sol), { ok: false, reason: 'unknown-level' });
 });
 
 test('illegal moves are refused (same bottle, empty source, full target, colour mismatch)', () => {
@@ -209,7 +211,7 @@ test('level reward: valid proof once, invalid proof refused, amount by the serve
   rejects(() => eco.claimLevelReward(o.state, 2, 3, SOLUTIONS['2'], T0), 'already-claimed');
   rejects(() => eco.claimLevelReward(fresh(), 3, 3, SOLUTIONS['2'], T0), 'invalid-solution');
   rejects(() => eco.claimLevelReward(fresh(), 3, 3, '', T0), 'invalid-solution');
-  rejects(() => eco.claimLevelReward(fresh(), 51, 3, SOLUTIONS['2'], T0), 'invalid');
+  rejects(() => eco.claimLevelReward(fresh(), 201, 3, SOLUTIONS['2'], T0), 'invalid');
   rejects(() => eco.claimLevelReward(fresh(), 1, 4, SOLUTIONS['1'], T0), 'invalid');
 });
 

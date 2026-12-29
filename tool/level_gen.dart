@@ -1,5 +1,5 @@
 // ignore_for_file: avoid_print
-// Generates levels [from..to] for the 50-level curve and appends them as JSON
+// Generates levels [from..to] for the 200-level curve and appends them as JSON
 // lines to [out]. Already generated levels in [out] are kept and used to
 // avoid duplicates, so the work can be done in small groups:
 //
@@ -32,6 +32,15 @@ class Target {
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
 Target targetFor(int n) {
+  if (n > 200 || n < 1) throw RangeError.range(n, 1, 200);
+  if (n > 50) {
+    final tier = (n - 51) ~/ 50;
+    final slot = (n - 51) % 10;
+    final par = n == 200 ? 30 : const [21, 22, 22, 23, 24, 21, 23, 23, 24, 26][slot] + tier;
+    final base = const [10.1, 8.3, 7.7, 6.8, 5.0, 9.0, 7.0, 5.9, 4.5, 3.1][slot];
+    final win = max(1.5, base - const [0.0, 1.7, 3.2][tier]);
+    return Target(const [(5, 1)], max(1.0, win - 0.7), win + 0.7, par, par);
+  }
   switch (n) {
     case 2:
       return const Target([(2, 2)], 98, 100, 3, 6);

@@ -18,10 +18,10 @@ abstract final class EconomyConfig {
   static const dailyLoginReward = 50;
 
   /// First-clear reward, scaled linearly from [levelRewardMin] (level 1) to
-  /// [levelRewardMax] (last level). Replays pay nothing.
+  /// [levelRewardMax] at level 50 and beyond. Replays pay nothing.
   static int levelReward(int level, int levelCount) {
     if (levelCount <= 1) return levelRewardMin;
-    final t = ((level - 1) / (levelCount - 1)).clamp(0.0, 1.0);
+    final t = ((level - 1) / (min(levelCount, 50) - 1)).clamp(0.0, 1.0);
     return (levelRewardMin + (levelRewardMax - levelRewardMin) * t).round();
   }
 

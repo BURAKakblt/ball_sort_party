@@ -10,8 +10,22 @@ import '../../tool/level_gen.dart' show distance, relabelKey;
 void main() {
   const bigSolver = Solver(maxStates: 3000000);
 
-  test('there are 50 levels numbered 1..50', () {
-    expect(kLevels.map((l) => l.number), List.generate(50, (i) => i + 1));
+  test('there are 200 levels numbered 1..200', () {
+    expect(kLevels.map((l) => l.number), List.generate(200, (i) => i + 1));
+  });
+
+  test('bands cover every level once and each new finale is the longest', () {
+    expect([
+      for (final band in LevelBand.values)
+        for (var n = band.first; n <= band.last; n++) n,
+    ], kLevels.map((level) => level.number));
+    for (var start = 50; start < kLevels.length; start += 10) {
+      final group = kLevels.sublist(start, start + 10);
+      expect(group[5].par, lessThan(group[4].par));
+      for (final level in group.take(9)) {
+        expect(group.last.par, greaterThan(level.par));
+      }
+    }
   });
 
   for (final level in kLevels) {
@@ -105,6 +119,9 @@ void main() {
         LevelBand.medium: (40.0, 75.0),
         LevelBand.mediumHard: (15.0, 52.0),
         LevelBand.hard: (1.5, 26.0),
+        LevelBand.expert: (2.0, 12.0),
+        LevelBand.master: (1.0, 10.0),
+        LevelBand.legend: (1.0, 9.0),
       };
       for (final e in windows.entries) {
         for (final r in band(e.key)) {

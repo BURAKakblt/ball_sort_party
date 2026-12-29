@@ -81,11 +81,11 @@ void main() {
     expect(find.text(' $tutorialStars/15'), findsOneWidget);
   });
 
-  testWidgets('all 50 levels fit a 320x568 screen without overflow', (tester) async {
+  testWidgets('all 200 levels fit a 320x568 screen without overflow', (tester) async {
     final p = await _progress(cleared: 12);
     await _pump(tester, p, const Size(320, 568));
     await _toTop(tester);
-    for (final n in [1, 20, 35, 50]) {
+    for (final n in [1, 20, 35, 50, 51, 100, 101, 150, 151, 200]) {
       await tester.scrollUntilVisible(_tile(n), 300, scrollable: find.byType(Scrollable).first);
       await tester.pump(const Duration(milliseconds: 500));
       expect(_tile(n), findsOneWidget);

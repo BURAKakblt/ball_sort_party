@@ -37,7 +37,20 @@ void main() {
       expect(p.unlockedLevel, 2);
     });
 
-    test('finishing all 50 never unlocks beyond the last level', () {
+    test('returning players keep stars and continue at 51 without a second payout', () async {
+      final p = open();
+      for (var n = 1; n <= 50; n++) {
+        expect(p.completeLevel(n, 3), EconomyConfig.levelReward(n, 50));
+      }
+      await settle();
+      final loaded = open();
+      expect(loaded.currentLevel, 51);
+      expect(loaded.totalStars, 150);
+      expect(loaded.isUnlocked(52), isFalse);
+      expect(loaded.completeLevel(50, 3), 0);
+    });
+
+    test('finishing all 200 never unlocks beyond the last level', () {
       final p = open();
       for (var n = 1; n <= kLevels.length; n++) {
         p.completeLevel(n, 2);
@@ -72,7 +85,7 @@ void main() {
       expect(open().completeLevel(7, 3), 0);
     });
 
-    test('first-clear rewards stay within 20–50 coins across all 50 levels', () {
+    test('first-clear rewards stay within 20–50 coins across all 200 levels', () {
       final p = open();
       final start = p.coins;
       var paid = 0;
