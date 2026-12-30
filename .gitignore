@@ -66,3 +66,6 @@ database-debug.log
 ios/Flutter/Prod.xcconfig
 .firebase/
 test-rules/node_modules/
+
+# Visual review output (screenshots, recordings): kept locally, never in git
+artifacts/
