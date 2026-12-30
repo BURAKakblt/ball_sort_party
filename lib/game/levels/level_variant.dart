@@ -18,7 +18,10 @@ class LevelVariantFactory {
 
   static Level forNewAttempt(Level level, {Random? random, int attempts = 12}) {
     // Keep the authored puzzles and exact move targets for the new campaign.
-    if (level.number <= 5 || level.number >= 51) return level;
+    // Levels with mechanics are authored around exact positions.
+    if (level.number <= 5 || level.number >= 51 || !level.mechanics.isEmpty) {
+      return level;
+    }
     final rng = random ?? Random.secure();
     final base = level.createState();
     final originalKey = _equivalenceKey(base);
@@ -35,7 +38,7 @@ class LevelVariantFactory {
         layout: candidate.toLayout(),
         par: level.par,
         capacity: level.capacity,
-        sourceSignature: level.layout.join('|'),
+        sourceSignature: level.signature,
       );
       _last[level.number] = key;
       return variant;

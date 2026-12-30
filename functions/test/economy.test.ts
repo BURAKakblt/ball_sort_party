@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import * as eco from '../src/economy';
-import { LEVEL_COUNT, verifySolution } from '../src/verify';
+import { LEVEL_COUNT, replayProof, verifySolution, type LevelDef } from '../src/verify';
 import solutionsFile from './solutions.json';
 import vectorsFile from './proof_vectors.json';
+import mechanicsFile from './mechanics_vectors.json';
 
 const SOLUTIONS = solutionsFile.solutions as Record<string, string>;
 
@@ -301,4 +302,35 @@ test('server and Dart verifiers agree on the shared cases (proof_vectors.json)',
     const proof = c.proof.replace(/SOLUTION:(\d+)/g, (_, n: string) => SOLUTIONS[n]);
     assert.equal(verifySolution(c.level, proof).ok, c.ok, JSON.stringify(c));
   }
+});
+
+// Shared with the Dart engine (tool/mechanics_vectors.dart → mechanics_vectors.json):
+// every case must end on exactly the board, ice progress and hidden balls the
+// Dart replay reached, or be refused by both.
+test('mechanics: verify.ts reaches the same result as the Dart engine on every shared case', () => {
+  const levels = new Map((mechanicsFile.levels as LevelDef[]).map((l) => [l.number, l]));
+  assert.ok(mechanicsFile.cases.length > 50);
+  for (const c of mechanicsFile.cases) {
+    const def = levels.get(c.level)!;
+    const r = replayProof(def, c.proof);
+    const e = c.expect as { ok: boolean; board?: string[]; transfers?: number; hidden?: string[]; solved?: boolean };
+    assert.equal(r.ok, e.ok, `${c.level} ${c.name}: ${JSON.stringify(r)}`);
+    if (r.ok) {
+      assert.deepEqual(r.board, e.board, `${c.level} ${c.name}`);
+      assert.equal(r.transfers, e.transfers, `${c.level} ${c.name}`);
+      assert.deepEqual(r.hidden, e.hidden, `${c.level} ${c.name}`);
+    }
+  }
+});
+
+test('mechanics: a locked or frozen bottle can not be used and a shuffle can not bypass them', () => {
+  const lock: LevelDef = { number: 1, capacity: 4, par: 0, layout: ['FBFB', 'BFBF', '', 'SS', 'SS'], mechanics: 'M2=L:S' };
+  assert.deepEqual(replayProof(lock, '02'), { ok: false, reason: 'illegal-move' });
+  assert.equal(replayProof(lock, '343402').ok, true);
+  const ice: LevelDef = { number: 1, capacity: 4, par: 0, layout: ['FBF', 'BFBF', '', 'B', 'SS', 'SS', ''], mechanics: 'M2=I:3,3=I:6' };
+  assert.deepEqual(replayProof(ice, '455402'), { ok: false, reason: 'illegal-move' });
+  assert.equal(replayProof(ice, '45544502').ok, true);
+  assert.deepEqual(replayProof(ice, '~BBF.BFBF..F.SS.SS.;'), { ok: false, reason: 'illegal-shuffle' });
+  const bad: LevelDef = { number: 1, capacity: 4, par: 0, layout: ['B'], mechanics: 'M0=X:1' };
+  assert.deepEqual(replayProof(bad, ''), { ok: false, reason: 'bad-level' });
 });

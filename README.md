@@ -61,6 +61,11 @@ Uzman (51–100), Usta (101–150), Efsane (151–200). 200 kalıcı bir sınır
 - **Eski sürümler:** bulut eşitlemesi, uygulamanın henüz bilmediği bölümlerin kayıtlarını olduğu
   gibi geri yazar; eski bir cihaz yeni bölümlerdeki ilerlemeyi silemez (kurallar da gerilemeyi
   reddeder).
+- **Mekanikler (motor hazır, henüz hiçbir bölümde kullanılmıyor):** gizemli top (`H`), kilitli
+  şişe (`L`, bir top türü tamamlanınca açılır) ve buzlu şişe (`I`, belirli sayıda başarılı
+  transferden sonra çözülür) `lib/game/engine/mechanics.dart` içinde. Yeni bir şişe mekaniği,
+  `BottleModifier` alt sınıfı ve `verify.ts` karşılığıyla eklenir; motor, çözücü ve karıştırma
+  yalnızca bu arayüzü kullanır. Bölüm başına en fazla 9 şişe (+1 ekstra) ve 7 top türü.
 - **Ritim:** her 10. bölüm grup finali, her 50. bölüm kilometre taşı, grubun 6. bölümü nefes
   aldıran bölümdür (`LevelRhythm`). Zorluk doğrusal ve sonsuz artmaz.
 

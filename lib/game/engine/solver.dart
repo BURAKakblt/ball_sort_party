@@ -80,7 +80,14 @@ class Solver {
   }
 
   /// Valid moves minus the obviously pointless ones.
+  ///
+  /// Both prunings stay exact with bottle modifiers: blocked bottles are
+  /// never move targets, and an unblocked bottle can't become blocked again
+  /// going forward, so all empty targets are still interchangeable.
   Iterable<Move> _usefulMoves(GameState s) sync* {
+    // While ice waits for transfers, a move that leaves the board "the same"
+    // still brings the thaw closer — it may be the only way forward.
+    final thawPending = s.hasPendingThaw;
     var emptyTargetUsed = false;
     var currentFrom = -1;
     for (final move in s.validMoves()) {
@@ -93,7 +100,7 @@ class Solver {
       if (s.isEmpty(move.to)) {
         // Moving a uniform stack into an empty bottle changes nothing, and
         // all empty bottles are equivalent so try only one per source.
-        if (sourceUniform) continue;
+        if (sourceUniform && !thawPending) continue;
         if (emptyTargetUsed) continue;
         emptyTargetUsed = true;
       }

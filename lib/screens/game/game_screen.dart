@@ -137,6 +137,10 @@ class _GameScreenState extends State<GameScreen> {
       );
     } else if (_invalidCount <= 2 && reason == InvalidReason.targetFull) {
       showToast(context, 'Bu şişe dolu!');
+    } else if (reason == InvalidReason.locked) {
+      showToast(context, 'Bu şişe kilitli: anahtar topları tamamla');
+    } else if (reason == InvalidReason.frozen) {
+      showToast(context, 'Bu şişe buzlu: birkaç hamle sonra çözülecek');
     }
   }
 
