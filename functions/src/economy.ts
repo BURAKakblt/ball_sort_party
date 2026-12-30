@@ -5,7 +5,7 @@
 // Nothing here trusts amounts from the client: prices, rewards and limits
 // come from economy.json (shared with the app) and the limits below.
 import config from './economy.json';
-import { verifySolution } from './verify';
+import { LEVEL_COUNT, verifySolution } from './verify';
 
 export const cfg = config;
 
@@ -187,7 +187,7 @@ export function checkIssuedAt(issuedAtMs: number | undefined, now: number): void
 }
 
 export function levelReward(level: number): number {
-  const n = Math.min(cfg.levelCount, 50); // Preserve original rewards.
+  const n = Math.min(LEVEL_COUNT, cfg.levelRewardRampLevels); // Rises, then stays at the max.
   if (n <= 1) return cfg.levelRewardMin;
   const t = Math.min(1, Math.max(0, (level - 1) / (n - 1)));
   // Dart's round() rounds half away from zero; values here are positive.
@@ -388,7 +388,7 @@ export function claimLevelReward(
   proof: unknown,
   now: number,
 ): OpOutcome {
-  if (!Number.isInteger(level) || level < 1 || level > cfg.levelCount) throw new EconomyError('invalid', 'level');
+  if (!Number.isInteger(level) || level < 1 || level > LEVEL_COUNT) throw new EconomyError('invalid', 'level');
   if (!Number.isInteger(stars) || stars < 1 || stars > 3) throw new EconomyError('invalid', 'stars');
   const key = String(level);
   if (key in prev.rewardedLevels) throw new EconomyError('already-claimed');

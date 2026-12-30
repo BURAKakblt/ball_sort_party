@@ -19,7 +19,15 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
-    // Level ids "1".."200" (must match kLevels.length).
+    // BEGIN GENERATED LEVELS — tool/export_levels.dart writes this block from
+    // the level catalog. Do not edit by hand; run the tool after adding a pack.
+    // Only published levels may be stored, and the unlock marker can point at
+    // most one past the last published level, so unreleased levels can't be
+    // pre-unlocked. Deploy these rules BEFORE the app update that adds levels.
+    function maxLevel() {
+      return 200;
+    }
+
     function levelIds() {
       return ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10',
               '11', '12', '13', '14', '15', '16', '17', '18', '19', '20',
@@ -42,13 +50,14 @@ service cloud.firestore {
               '181', '182', '183', '184', '185', '186', '187', '188', '189', '190',
               '191', '192', '193', '194', '195', '196', '197', '198', '199', '200'];
     }
+    // END GENERATED LEVELS
 
     function validProgress(d) {
       return d.keys().hasOnly(['schema', 'unlockedLevel', 'levels', 'runs',
                                'runDeletes', 'updatedAtMs', 'deviceId', 'serverUpdatedAt'])
         && d.keys().hasAll(['schema', 'unlockedLevel', 'levels', 'runs', 'serverUpdatedAt'])
         && d.schema == 1
-        && d.unlockedLevel is int && d.unlockedLevel >= 1 && d.unlockedLevel <= 201
+        && d.unlockedLevel is int && d.unlockedLevel >= 1 && d.unlockedLevel <= maxLevel() + 1
         && d.levels is map && d.levels.keys().hasOnly(levelIds())
         && d.runs is map && d.runs.keys().hasOnly(levelIds())
         && (!('runDeletes' in d) ||

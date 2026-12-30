@@ -15,6 +15,7 @@ import '../../core/widgets/resource_chips.dart';
 import '../../economy/economy_service.dart';
 import '../../data/player_progress.dart';
 import '../../game/engine/ball_type.dart';
+import '../../game/levels/level_catalog.dart';
 import '../../game/render/ball_painter.dart';
 import '../../services/home_banner_ad.dart';
 import '../../services/rewarded_ad_service.dart';
@@ -62,6 +63,14 @@ class HomeTab extends StatelessWidget {
                               : (allDone ? 'TEKRAR OYNA' : 'OYNA'),
                           onPressed: () => startLevel(context, p.currentLevel),
                         ),
+                        if (allDone) ...[
+                          const SizedBox(height: 10),
+                          const Text(
+                            LevelCatalog.comingSoonMessage,
+                            textAlign: TextAlign.center,
+                            style: AppText.label,
+                          ),
+                        ],
                         const SizedBox(height: 20),
                         const _DailyRewardCard(),
                         const SizedBox(height: 12),

@@ -8,6 +8,10 @@ import {
 } from '@firebase/rules-unit-testing';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
+// The published level count comes from the generated level copy, like the
+// rules themselves (tool/export_levels.dart writes both from the catalog).
+const MAX = JSON.parse(readFileSync(new URL('../functions/src/levels.json', import.meta.url), 'utf8')).levels.length;
+
 let env;
 
 before(async () => {
@@ -42,7 +46,7 @@ test('owner can sync a valid abandoned-run tombstone', async () => {
     setDoc(progressDoc('alice'), progress({ runDeletes: { 1: 123 } })),
   );
   await assertFails(
-    setDoc(progressDoc('alice'), progress({ runDeletes: { 201: 123 } })),
+    setDoc(progressDoc('alice'), progress({ runDeletes: { [MAX + 1]: 123 } })),
   );
 });
 
@@ -65,17 +69,36 @@ test('economy fields cannot be smuggled into progress', async () => {
   await assertFails(setDoc(progressDoc('alice'), progress({ lives: 99 })));
 });
 
-test('progress can include level 200 and the campaign completion marker', async () => {
+test('progress can include the last published level and the completion marker', async () => {
   await assertSucceeds(setDoc(progressDoc('alice'), progress({
-    unlockedLevel: 201,
-    levels: { 51: { stars: 1 }, 200: { stars: 3 } },
-    runDeletes: { 200: 123 },
+    unlockedLevel: MAX + 1,
+    levels: { 51: { stars: 1 }, [MAX]: { stars: 3 } },
+    runDeletes: { [MAX]: 123 },
+  })));
+});
+
+test('an older app that does not know the newest levels cannot erase them', async () => {
+  await assertSucceeds(setDoc(progressDoc('alice'), progress({
+    unlockedLevel: MAX + 1,
+    levels: { 1: { stars: 3, sig: 'x' }, [MAX]: { stars: 2, sig: 'y' } },
+  })));
+  // A stale client that dropped the last level and clamped its unlock marker.
+  await assertFails(setDoc(progressDoc('alice'), progress({
+    unlockedLevel: MAX,
+    levels: { 1: { stars: 3, sig: 'x' } },
+  })));
+  // The same client passing the unknown entries through verbatim succeeds.
+  await assertSucceeds(setDoc(progressDoc('alice'), progress({
+    unlockedLevel: MAX + 1,
+    levels: { 1: { stars: 3, sig: 'x' }, [MAX]: { stars: 2, sig: 'y' } },
   })));
 });
 
 test('invalid progress is rejected', async () => {
-  await assertFails(setDoc(progressDoc('alice'), progress({ unlockedLevel: 202 })));
-  await assertFails(setDoc(progressDoc('alice'), progress({ levels: { 201: { stars: 3, sig: 'x' } } })));
+  // Unreleased levels can neither be pre-unlocked nor stored.
+  await assertFails(setDoc(progressDoc('alice'), progress({ unlockedLevel: MAX + 2 })));
+  await assertFails(setDoc(progressDoc('alice'), progress({ levels: { [MAX + 1]: { stars: 3, sig: 'x' } } })));
+  await assertFails(setDoc(progressDoc('alice'), progress({ runs: { [MAX + 1]: {} } })));
   await assertFails(setDoc(progressDoc('alice'), progress({ schema: 2 })));
   await assertFails(setDoc(progressDoc('alice'), progress({ serverUpdatedAt: 5 })));
   await assertFails(setDoc(doc(db('alice'), 'users/alice/progress/other'), progress()));

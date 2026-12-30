@@ -20,6 +20,14 @@ void main() {
       expect(File('functions/src/levels.json').readAsStringSync(), '${exporter.levelsJson()}\n');
     });
 
+    test('firestore.rules lists exactly the published levels (run tool/export_levels.dart)', () {
+      final rules = File('firestore.rules').readAsStringSync();
+      expect(rules, exporter.rulesWithLevels(rules));
+      expect(rules, contains('return ${kLevels.length};'));
+      expect(rules, contains("'${kLevels.length}']"));
+      expect(rules, isNot(contains("'${kLevels.length + 1}'")));
+    });
+
     test('the solution fixture is up to date and every solution solves its level here too', () {
       expect(File('functions/test/solutions.json').readAsStringSync(), '${exporter.solutionsJson()}\n');
       final solutions = _solutions();

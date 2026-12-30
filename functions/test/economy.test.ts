@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import * as eco from '../src/economy';
-import { verifySolution } from '../src/verify';
+import { LEVEL_COUNT, verifySolution } from '../src/verify';
 import solutionsFile from './solutions.json';
 import vectorsFile from './proof_vectors.json';
 
@@ -161,7 +161,7 @@ test('damaged stored documents are read safely', () => {
 // ------------------------------------------------------------------ solutions
 
 test('every level in levels.json is solved by its fixture solution', () => {
-  for (let level = 1; level <= eco.cfg.levelCount; level++) {
+  for (let level = 1; level <= LEVEL_COUNT; level++) {
     const r = verifySolution(level, SOLUTIONS[String(level)]);
     assert.ok(r.ok, `level ${level}: ${JSON.stringify(r)}`);
   }

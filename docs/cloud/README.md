@@ -96,6 +96,28 @@ böylece aynı anda eşitleyen iki cihaz birbirinin ilerlemesini silemez.
 - Değişmeli, birleşmeli, idempotent (300 rastgele senaryoyla test edilir).
 - Buluttan gelen veri altın/can/eşya **vermez**; başka cihazda bitirilen bölüm burada
   "temizlendi" sayılır ama ilk tamamlama altını tekrar ödenmez.
+- Uygulamanın bilmediği (daha yeni bir içerik paketindeki) bölümlerin `levels`, `runs`,
+  `runDeletes` girdileri ve açılma işareti **olduğu gibi** korunur ve geri yazılır
+  (`CloudProgress.foreign`). Böylece eski bir sürüm yeni ilerlemeyi silemez.
+
+### 1000+ bölümde belge boyutu
+
+İlerleme tek belgede (`progress/main`) tutulur ve her eşitleme bir transaction ile tüm belgeyi
+okuyup yazar. Bölüm kaydı başına yaklaşık 70–110 bayt (`stars`, tam dizilim imzası `sig`, `at`):
+
+| Temizlenen bölüm | Yaklaşık boyut |
+|---|---|
+| 200 | ~20 KB |
+| 1.000 | ~100 KB |
+| 5.000 | ~500 KB |
+| ~9.000 | 1 MiB belge sınırına yakın |
+
+Firestore ücreti belge başına okunur/yazılır (boyuttan bağımsız), maliyet bölüm sayısıyla artmaz;
+yalnızca aktarılan veri büyür. 1.000–2.000 bölüme kadar mevcut şema yeterlidir. Daha ötesi için
+iki seçenek: (1) `sig` yerine imzanın kısa özetini saklamak (şema sürümü artışı ve eski kayıtlar
+için geçiş gerekir), (2) ilerlemeyi paket başına belgelere bölmek (`progress/p0001` …).
+`firestore.rules` içindeki üretilmiş bölüm listesi 1.000 bölümde ~9 KB'tır (kural boyutu sınırı
+256 KB).
 
 ## Sunucu otoriteli ekonomi (Aşama 2)
 

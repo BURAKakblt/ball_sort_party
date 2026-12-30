@@ -1,11 +1,12 @@
-// Writes the server's copy of the level data and a solution fixture from the
-// app's single source of truth (lib/game/levels/level_data.dart):
+// Writes every generated copy of the level catalog from the app's single
+// source of truth (lib/game/levels/level_data.dart → kLevelPacks):
 //
 //   functions/src/levels.json          used by the server to replay solutions
 //   functions/test/solutions.json      one solver solution per level (tests)
+//   firestore.rules                    the GENERATED LEVELS block (ids, max)
 //
-// Run after changing levels:  dart run tool/export_levels.dart
-// test/economy/level_export_test.dart fails when either file is out of date.
+// Run after adding or changing levels:  dart run tool/export_levels.dart
+// test/economy/level_export_test.dart fails when any copy is out of date.
 import 'dart:convert';
 import 'dart:io';
 
@@ -31,8 +32,47 @@ String solutionsJson() {
   });
 }
 
+const rulesBegin = '    // BEGIN GENERATED LEVELS';
+const rulesEnd = '    // END GENERATED LEVELS';
+
+/// The generated block of firestore.rules for the current catalog.
+String rulesBlock() {
+  final count = kLevels.length;
+  final rows = <String>[];
+  for (var start = 1; start <= count; start += 10) {
+    rows.add([for (var n = start; n <= count && n < start + 10; n++) "'$n'"].join(', '));
+  }
+  return '''
+$rulesBegin — tool/export_levels.dart writes this block from
+    // the level catalog. Do not edit by hand; run the tool after adding a pack.
+    // Only published levels may be stored, and the unlock marker can point at
+    // most one past the last published level, so unreleased levels can't be
+    // pre-unlocked. Deploy these rules BEFORE the app update that adds levels.
+    function maxLevel() {
+      return $count;
+    }
+
+    function levelIds() {
+      return [${rows.join(',\n              ')}];
+    }
+$rulesEnd''';
+}
+
+/// [rules] with its generated block replaced by [rulesBlock].
+String rulesWithLevels(String rules) {
+  final start = rules.indexOf(rulesBegin);
+  final end = rules.indexOf(rulesEnd);
+  if (start < 0 || end < start) throw StateError('firestore.rules has no GENERATED LEVELS block');
+  return rules.substring(0, start) + rulesBlock() + rules.substring(end + rulesEnd.length);
+}
+
 void main() {
   File('functions/src/levels.json').writeAsStringSync('${levelsJson()}\n');
   File('functions/test/solutions.json').writeAsStringSync('${solutionsJson()}\n');
-  stdout.writeln('Wrote functions/src/levels.json and functions/test/solutions.json (${kLevels.length} levels)');
+  final rules = File('firestore.rules');
+  rules.writeAsStringSync(rulesWithLevels(rules.readAsStringSync()));
+  stdout.writeln(
+    'Wrote functions/src/levels.json, functions/test/solutions.json and the '
+    'firestore.rules level block (${kLevels.length} levels)',
+  );
 }

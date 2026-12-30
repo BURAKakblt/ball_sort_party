@@ -6,7 +6,7 @@
   "startingUndos": 5,
   "maxLives": 5,
   "lifeRegenMinutes": 20,
-  "levelCount": 200,
+  "levelRewardRampLevels": 50,
   "levelRewardMin": 20,
   "levelRewardMax": 50,
   "dailyLoginReward": 50,

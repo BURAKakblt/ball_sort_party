@@ -16,6 +16,8 @@ import 'cloud_models.dart';
 /// - saved attempts: higher revision wins; on equal revision a FAILED
 ///   attempt beats a PLAYING one (a failure is never silently undone);
 ///   an attempt saved before the level's latest completion is dropped.
+/// - levels this app does not know yet (added by a newer version): kept
+///   verbatim, never dropped.
 /// - economy (coins, lives, items) is NOT part of this data at all.
 class ProgressMerge {
   const ProgressMerge(this.currentSigs);
@@ -71,6 +73,7 @@ class ProgressMerge {
       runDeletes: runDeletes,
       updatedAtMs: max(a.updatedAtMs, b.updatedAtMs),
       deviceId: a.deviceId ?? b.deviceId,
+      foreign: CloudProgress.mergeForeign(a.foreign, b.foreign),
     );
   }
 

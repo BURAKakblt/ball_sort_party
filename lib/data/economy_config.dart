@@ -17,11 +17,17 @@ abstract final class EconomyConfig {
   static const levelRewardMax = 50;
   static const dailyLoginReward = 50;
 
+  /// The first-clear reward rises over the first levels, then stays at
+  /// [levelRewardMax] for every later level and content pack.
+  static const levelRewardRampLevels = 50;
+
   /// First-clear reward, scaled linearly from [levelRewardMin] (level 1) to
-  /// [levelRewardMax] at level 50 and beyond. Replays pay nothing.
+  /// [levelRewardMax] at [levelRewardRampLevels] and beyond. Replays pay
+  /// nothing. [levelCount] only matters for catalogs shorter than the ramp.
   static int levelReward(int level, int levelCount) {
-    if (levelCount <= 1) return levelRewardMin;
-    final t = ((level - 1) / (min(levelCount, 50) - 1)).clamp(0.0, 1.0);
+    final ramp = min(levelCount, levelRewardRampLevels);
+    if (ramp <= 1) return levelRewardMin;
+    final t = ((level - 1) / (ramp - 1)).clamp(0.0, 1.0);
     return (levelRewardMin + (levelRewardMax - levelRewardMin) * t).round();
   }
 
