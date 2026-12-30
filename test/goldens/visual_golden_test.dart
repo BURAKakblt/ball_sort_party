@@ -81,13 +81,13 @@ void main() {
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [for (final t in BallType.values) BallView(t, size: 72)],
+              children: [for (final t in BallType.classic) BallView(t, size: 72)],
             ),
             const SizedBox(height: 8),
             // Small size (crowded late levels) must stay distinguishable.
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [for (final t in BallType.values) BallView(t, size: 30, shadow: false)],
+              children: [for (final t in BallType.classic) BallView(t, size: 30, shadow: false)],
             ),
           ],
         ),

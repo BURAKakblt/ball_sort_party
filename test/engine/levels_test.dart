@@ -97,7 +97,7 @@ void main() {
       final added = l.ballTypes.difference(known);
       expect(added.length, lessThanOrEqualTo(l.number == 1 ? 2 : 1), reason: 'L${l.number}');
       known = {...known, ...l.ballTypes};
-      if (l.number == 9) expect(known, BallType.values.toSet());
+      if (l.number == 9) expect(known, BallType.classic.toSet());
     }
   });
 

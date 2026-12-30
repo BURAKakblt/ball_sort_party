@@ -88,6 +88,7 @@ void main() {
   test('each ball type has its own landing sound', () async {
     await setup();
     for (final t in BallType.values) {
+      now = now.add(const Duration(seconds: 1)); // outside the burst limit
       audio.playLand(t);
     }
     expect(backend.count('sfx:'), BallType.values.length);
@@ -267,6 +268,10 @@ void main() {
       BallType.baseball: [0.08],
       BallType.tennis: [0.15, 0.245, 0.31],
       BallType.volleyball: [0.22],
+      BallType.bowling: <double>[],
+      BallType.golf: [0.12, 0.19, 0.23],
+      BallType.billiards: [0.09],
+      BallType.americanFootball: [0.22],
     };
     for (final type in BallType.values) {
       final p = LandingProfile.byType[type]!;
