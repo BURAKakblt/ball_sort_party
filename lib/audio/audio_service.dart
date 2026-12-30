@@ -15,6 +15,21 @@ enum Sfx {
   coin,
   life,
   purchase,
+
+  /// A mystery ball reveals its type.
+  reveal,
+
+  /// Tap on a locked bottle.
+  lockTap,
+
+  /// A lock opens.
+  unlock,
+
+  /// Ice cracks a little (a transfer counted).
+  iceCrack,
+
+  /// Ice shatters (the bottle thawed).
+  iceBreak,
 }
 
 /// Where the player is; the game screen plays music quieter.
@@ -85,6 +100,11 @@ class AudioService with WidgetsBindingObserver {
     Sfx.coin: 'audio/sfx/coin.wav',
     Sfx.life: 'audio/sfx/life.wav',
     Sfx.purchase: 'audio/sfx/purchase.wav',
+    Sfx.reveal: 'audio/sfx/reveal.wav',
+    Sfx.lockTap: 'audio/sfx/lock_tap.wav',
+    Sfx.unlock: 'audio/sfx/unlock.wav',
+    Sfx.iceCrack: 'audio/sfx/ice_crack.wav',
+    Sfx.iceBreak: 'audio/sfx/ice_break.wav',
   };
 
   static const landAssets = {
@@ -93,6 +113,10 @@ class AudioService with WidgetsBindingObserver {
     BallType.baseball: 'audio/sfx/land_baseball.wav',
     BallType.tennis: 'audio/sfx/land_tennis.wav',
     BallType.volleyball: 'audio/sfx/land_volleyball.wav',
+    BallType.bowling: 'audio/sfx/land_bowling.wav',
+    BallType.golf: 'audio/sfx/land_golf.wav',
+    BallType.billiards: 'audio/sfx/land_billiards.wav',
+    BallType.americanFootball: 'audio/sfx/land_american_football.wav',
   };
 
   /// Single-impact landings used with "reduce motion": the ball doesn't
@@ -103,6 +127,10 @@ class AudioService with WidgetsBindingObserver {
     BallType.baseball: 'audio/sfx/land_baseball_single.wav',
     BallType.tennis: 'audio/sfx/land_tennis_single.wav',
     BallType.volleyball: 'audio/sfx/land_volleyball_single.wav',
+    BallType.bowling: 'audio/sfx/land_bowling_single.wav',
+    BallType.golf: 'audio/sfx/land_golf_single.wav',
+    BallType.billiards: 'audio/sfx/land_billiards_single.wav',
+    BallType.americanFootball: 'audio/sfx/land_american_football_single.wav',
   };
 
   /// Minimum gap between two plays of the same effect.

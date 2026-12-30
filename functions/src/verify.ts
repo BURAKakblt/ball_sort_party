@@ -33,7 +33,8 @@ const LEVELS: ReadonlyMap<number, LevelDef> = new Map(
   (levelsFile.levels as LevelDef[]).map((l) => [l.number, l]),
 );
 export const LEVEL_COUNT = LEVELS.size;
-const BALLS = /^[BFSTV]*$/;
+// Every BallType code (lib/game/engine/ball_type.dart).
+const BALLS = /^[BFSTVWGPA]*$/;
 
 type Board = string[]; // bottom → top
 type Modifier = { kind: 'L'; key: string } | { kind: 'I'; thaw: number };

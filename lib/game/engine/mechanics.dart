@@ -20,6 +20,9 @@ import 'game_state.dart';
 sealed class BottleModifier {
   const BottleModifier();
 
+  /// Stable id of the mechanic (tutorials, analytics); never a level number.
+  String get kind;
+
   /// Short spec, e.g. `L:B` (locked until basketballs are complete) or
   /// `I:4` (frozen for 4 transfers). Used in level data and signatures.
   String encode();
@@ -54,6 +57,9 @@ final class LockModifier extends BottleModifier {
   const LockModifier(this.key);
 
   final BallType key;
+
+  @override
+  String get kind => 'lock';
 
   @override
   String encode() => 'L:${key.code}';
@@ -91,6 +97,9 @@ final class IceModifier extends BottleModifier {
   static const maxThawMoves = 30;
 
   final int thawMoves;
+
+  @override
+  String get kind => 'ice';
 
   /// Transfers still needed before the bottle thaws (0 = thawed).
   int remaining(GameState state) => max(0, thawMoves - state.transfers);
@@ -140,6 +149,18 @@ final class LevelMechanics {
   final Map<int, BottleModifier> modifiers;
 
   bool get isEmpty => hidden.isEmpty && modifiers.isEmpty;
+
+  /// Id of mystery balls (see [BottleModifier.kind] for bottle mechanics).
+  static const mysteryKind = 'mystery';
+
+  /// Mechanic ids present in this level, in tutorial order.
+  List<String> get kinds => [
+    if (hidden.isNotEmpty) mysteryKind,
+    for (final k in const ['ice', 'lock'])
+      if (modifiers.values.any((m) => m.kind == k)) k,
+    // Mechanics added later appear after the known ones.
+    ...{for (final m in modifiers.values) m.kind}.where((k) => k != 'ice' && k != 'lock'),
+  ];
 
   /// Canonical text form, e.g. `H0.1,3.0;M2=L:B,4=I:3`. Empty when none.
   String encode() {

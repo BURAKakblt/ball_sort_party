@@ -7,9 +7,13 @@ import 'package:flutter/services.dart';
 
 import '../engine/ball_type.dart';
 import '../engine/game_engine.dart';
+import '../engine/mechanics.dart';
 import 'components/ball_component.dart';
 import 'components/bottle_component.dart';
 import 'components/sparkles.dart';
+
+/// Visual mechanic moments the UI may accompany with sound.
+enum MechanicEvent { reveal, lockedTap, unlock, iceCrack, iceBreak, frozenTap }
 
 /// Callbacks from the board to the surrounding Flutter UI.
 class BoardListener {
@@ -22,6 +26,8 @@ class BoardListener {
     this.onWinStarted,
     this.onSolved,
     this.onSettled,
+    this.onMechanic,
+    this.onBlocked,
   });
 
   /// Board state changed (move count, undo availability…).
@@ -40,6 +46,12 @@ class BoardListener {
   /// A player move finished animating and no other transfer is in flight,
   /// and the board is not won. The UI checks for failure here.
   final VoidCallback? onSettled;
+
+  /// A mystery ball revealed, a lock opened, ice cracked or broke…
+  final void Function(MechanicEvent event)? onMechanic;
+
+  /// Tap on a locked or frozen [bottle] (the UI explains why).
+  final void Function(int bottle, InvalidReason reason)? onBlocked;
 }
 
 /// Renders a [GameEngine] and turns taps into animated moves.
@@ -124,6 +136,13 @@ class BallSortGame extends FlameGame {
   /// Bottle bounds in game coordinates (used by UI tests).
   Rect bottleRect(int index) => _rects[index];
 
+  /// Components on the board (previews and tests).
+  BottleComponent bottleAt(int index) => _bottles[index];
+  BallComponent ballAt(int bottle, int slot) => _balls[bottle][slot];
+
+  /// Current ball diameter.
+  double get ballDiameter => _d;
+
   Vector2 _slot(int bottle, int index) {
     final r = _rects[bottle];
     return Vector2(r.center.dx, r.bottom - _d * 0.12 - _d / 2 - index * _d);
@@ -164,6 +183,7 @@ class BallSortGame extends FlameGame {
           position: _slot(i, k),
           reduceMotion: reduceMotion(),
         );
+        ball.setHidden(state.isHidden(i, k));
         if (animateIn) ball.popIn(0.15 + i * 0.05 + k * 0.06);
         list.add(ball);
         add(ball);
@@ -182,8 +202,69 @@ class BallSortGame extends FlameGame {
       hitPadding: _hitPadding,
     )..completed = engine.state.isComplete(i);
     _bottles.add(bottle);
+    _mirrorModifier(i, animate: false);
     add(bottle);
     add(bottle.front);
+  }
+
+  // ------------------------------------------------------------------ mechanics
+
+  /// Mirrors the engine's lock / ice state of bottle [i] on its component.
+  void _mirrorModifier(int i, {required bool animate}) {
+    final state = engine.state;
+    final bottle = _bottles[i];
+    switch (state.modifiers[i]) {
+      case LockModifier(:final key):
+        final wasLocked = bottle.locked;
+        bottle.setLock(key, locked: state.isBlocked(i), animate: animate && !reduceMotion());
+        if (animate && wasLocked && !bottle.locked) {
+          _haptic(HapticFeedback.mediumImpact);
+          listener.onMechanic?.call(MechanicEvent.unlock);
+          if (!reduceMotion()) {
+            final at = _rects[i].topLeft + Offset(_rects[i].width / 2, _rects[i].height * 0.13);
+            add(sparkleBurst(Vector2(at.dx, at.dy), _d / 56, count: 10, palette: goldPalette));
+          }
+        }
+      case final IceModifier ice:
+        final before = bottle.iceRemaining;
+        final remaining = ice.remaining(state);
+        bottle.setIce(ice.thawMoves, remaining, animate: animate && !reduceMotion());
+        if (animate && remaining < before) {
+          if (remaining == 0) {
+            _haptic(HapticFeedback.mediumImpact);
+            listener.onMechanic?.call(MechanicEvent.iceBreak);
+          } else {
+            listener.onMechanic?.call(MechanicEvent.iceCrack);
+          }
+        }
+      case null:
+        break;
+    }
+  }
+
+  /// Brings every bottle and ball in line with the engine. [animate] plays
+  /// reveals, cracks, thaws and unlocks for forward changes; going back
+  /// (undo) never hides a revealed ball and re-freezes / re-locks at once.
+  /// [locks] = false leaves locks for later (they open when the completing
+  /// ball has landed).
+  void _syncMechanics({required bool animate, bool locks = true}) {
+    final state = engine.state;
+    for (var i = 0; i < _bottles.length && i < state.bottleCount; i++) {
+      if (locks || state.modifiers[i] is! LockModifier) _mirrorModifier(i, animate: animate);
+      final list = _balls[i];
+      for (var k = 0; k < list.length && k < state.bottles[i].length; k++) {
+        final ball = list[k];
+        final hidden = state.isHidden(i, k);
+        if (ball.hidden && !hidden) {
+          ball.setHidden(false, animate: animate);
+          if (animate) {
+            _haptic(HapticFeedback.lightImpact);
+            listener.onMechanic?.call(MechanicEvent.reveal);
+            if (!reduceMotion()) add(sparkleBurst(ball.position.clone(), _d / 56, count: 8));
+          }
+        }
+      }
+    }
   }
 
   void _relayout({required bool animate}) {
@@ -214,6 +295,9 @@ class BallSortGame extends FlameGame {
     if (hapticsEnabled()) fn();
   }
 
+  /// Same as a player's tap on bottle [index] (previews, tests).
+  void tapBottle(int index) => _onBottleTap(index);
+
   void _onBottleTap(int index) {
     if (_celebrating) return;
     final previous = engine.selected;
@@ -238,6 +322,7 @@ class BallSortGame extends FlameGame {
           onLand: () {
             _haptic(HapticFeedback.lightImpact);
             if (completedBottle != null) _completeBottle(completedBottle);
+            _syncMechanics(animate: true); // locks open once the key ball landed
             if (solved) _celebrate();
           },
           onSettled: () {
@@ -247,6 +332,8 @@ class BallSortGame extends FlameGame {
             }
           },
         );
+        // The ball above a mystery ball just left; ice counts the move.
+        _syncMechanics(animate: true, locks: false);
         listener.onChanged?.call();
       case MoveRejected(:final target, :final reason, :final selected):
         // Invalid input: never changes the board, only feedback.
@@ -254,6 +341,12 @@ class BallSortGame extends FlameGame {
         if (selected != null) _balls[selected].last.wiggle();
         _haptic(HapticFeedback.lightImpact);
         listener.onInvalid?.call(reason);
+        if (reason == InvalidReason.locked || reason == InvalidReason.frozen) {
+          final blocked = engine.state.isBlocked(target) ? target : (selected ?? target);
+          if (reason == InvalidReason.locked) _bottles[blocked].nudgeLock();
+          listener.onMechanic?.call(reason == InvalidReason.locked ? MechanicEvent.lockedTap : MechanicEvent.frozenTap);
+          listener.onBlocked?.call(blocked, reason);
+        }
     }
   }
 
@@ -339,6 +432,7 @@ class BallSortGame extends FlameGame {
     if (move == null) return false;
     _bottles[move.to].completed = false;
     _animateTransfer(move.to, move.from);
+    _syncMechanics(animate: false); // re-freeze / re-lock, never re-hide
     listener.onChanged?.call();
     return true;
   }

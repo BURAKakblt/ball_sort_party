@@ -18,6 +18,15 @@ third-party recordings were used.
 | sfx/land_baseball.wav | Baseball landing: hard, short wooden tock |
 | sfx/land_tennis.wav | Tennis landing: bright quick "pock" with 3 small rebounds |
 | sfx/land_volleyball.wav | Volleyball landing: soft, muffled thud |
+| sfx/land_bowling.wav | Bowling landing: deep heavy thud, low rumble, almost no rebound |
+| sfx/land_golf.wav | Golf landing: light, firm tick with quick small hops |
+| sfx/land_billiards.wav | Billiard ball landing: hard glassy clack |
+| sfx/land_american_football.wav | American football landing: soft leather thump + wobble |
+| sfx/reveal.wav | Mystery ball revealed: rising shimmer + chime |
+| sfx/lock_tap.wav | Tap on a locked bottle: short padlock rattle |
+| sfx/unlock.wav | Lock opens: shackle click, chain jingle, chime |
+| sfx/ice_crack.wav | Ice cracks (one counted move) |
+| sfx/ice_break.wav | Ice shatters (bottle thawed) |
 | sfx/land_*_single.wav | Single-impact landing per ball (used with "reduce motion") |
 | sfx/select.wav | Ball picked up |
 | sfx/invalid.wav | Invalid move (quiet, gentle) |

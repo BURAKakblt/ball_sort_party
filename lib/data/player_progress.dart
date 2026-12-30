@@ -131,6 +131,17 @@ class PlayerProgress extends ChangeNotifier {
   late bool hapticsOn;
   late bool reduceMotion;
 
+  /// Mechanics whose tutorial card the player has already seen (by
+  /// mechanic id, e.g. `mystery`, `ice`, `lock` — never by level number).
+  late Set<String> _seenTutorials;
+
+  bool hasSeenTutorial(String mechanic) => _seenTutorials.contains(mechanic);
+
+  void markTutorialSeen(String mechanic) {
+    if (_seenTutorials.contains(mechanic)) return;
+    _set(() => _seenTutorials.add(mechanic));
+  }
+
   int get coins => _coins;
   int get unlockedLevel => _unlockedLevel;
   int get shuffles => _shuffles;
@@ -1071,6 +1082,10 @@ class PlayerProgress extends ChangeNotifier {
     musicVolume = readVol('musicVolume');
     hapticsOn = pick<bool>('haptics') ?? true;
     reduceMotion = pick<bool>('reduceMotion') ?? false;
+    _seenTutorials = {
+      for (final t in pick<List>('tutorials') ?? const [])
+        if (t is String) t,
+    };
   }
 
   /// Writes the whole save as one document (one key, one write).
@@ -1148,6 +1163,7 @@ class PlayerProgress extends ChangeNotifier {
     'musicVolume': musicVolume,
     'haptics': hapticsOn,
     'reduceMotion': reduceMotion,
+    if (_seenTutorials.isNotEmpty) 'tutorials': (_seenTutorials.toList()..sort()),
     'processed': _processed,
     if (_wallet != null || _legacyWallet != null)
       'econ': {

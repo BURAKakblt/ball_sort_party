@@ -24,8 +24,16 @@ Path _star(double r) {
   return p..close();
 }
 
+/// Warm gold sparkles (locks).
+const goldPalette = [Color(0xFFFFE27A), Color(0xFFFFC53D), Color(0xFFFFF4B8), Color(0xFFF29A12)];
+
 /// Burst of twinkling stars, used when a bottle is completed.
-ParticleSystemComponent sparkleBurst(Vector2 at, double scale, {int count = 26}) {
+ParticleSystemComponent sparkleBurst(
+  Vector2 at,
+  double scale, {
+  int count = 26,
+  List<Color> palette = _palette,
+}) {
   final rnd = math.Random();
   return ParticleSystemComponent(
     position: at,
@@ -36,7 +44,7 @@ ParticleSystemComponent sparkleBurst(Vector2 at, double scale, {int count = 26})
       generator: (i) {
         final angle = -math.pi / 2 + (rnd.nextDouble() - 0.5) * math.pi * 1.3;
         final speed = (120 + rnd.nextDouble() * 200) * scale;
-        final color = _palette[rnd.nextInt(_palette.length)];
+        final color = palette[rnd.nextInt(palette.length)];
         final size = (3 + rnd.nextDouble() * 5) * scale;
         final star = _star(size);
         return AcceleratedParticle(

@@ -11,8 +11,13 @@ import '../../game/render/ball_painter.dart';
 import '../home/top_bar.dart';
 
 /// First level that contains [type]; the ball is "collected" once reached.
-int unlockLevelFor(BallType type) =>
-    kLevels.firstWhere((l) => l.ballTypes.contains(type), orElse: () => kLevels.last).number;
+/// Null when no published level uses it yet (shown as "coming soon").
+int? unlockLevelFor(BallType type) {
+  for (final l in kLevels) {
+    if (l.ballTypes.contains(type)) return l.number;
+  }
+  return null;
+}
 
 class CollectionScreen extends StatelessWidget {
   const CollectionScreen({super.key});
@@ -42,7 +47,7 @@ class CollectionScreen extends StatelessWidget {
                   _BallCard(
                     type: type,
                     unlockLevel: unlockLevelFor(type),
-                    unlocked: p.isUnlocked(unlockLevelFor(type)),
+                    unlocked: unlockLevelFor(type) != null && p.isUnlocked(unlockLevelFor(type)!),
                   ),
               ]),
             ),
@@ -74,7 +79,7 @@ class _BallCard extends StatelessWidget {
   const _BallCard({required this.type, required this.unlockLevel, required this.unlocked});
 
   final BallType type;
-  final int unlockLevel;
+  final int? unlockLevel;
   final bool unlocked;
 
   @override
@@ -108,9 +113,16 @@ class _BallCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(type.displayName, style: AppText.label.copyWith(fontSize: 15)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(type.displayName, style: AppText.label.copyWith(fontSize: 15)),
+          ),
           Text(
-            unlocked ? 'Toplandı' : 'Bölüm $unlockLevel\'de açılır',
+            unlocked
+                ? 'Toplandı'
+                : unlockLevel == null
+                ? 'Yakında'
+                : 'Bölüm $unlockLevel\'de açılır',
             style: AppText.body.copyWith(
               fontSize: 12,
               color: unlocked ? AppColors.turquoise : AppColors.textMuted,

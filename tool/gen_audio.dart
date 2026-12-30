@@ -50,7 +50,28 @@ void main() {
   for (final e in single.entries) {
     _writeWav('assets/audio/sfx/${e.key}.wav', _finish(e.value(), _sfxRate), _sfxRate);
   }
-  print('Generated ${sfx.length + single.length} effects + 1 music loop.');
+
+  // 1.1: four new sports and the mechanics. Generated after everything
+  // above, so every earlier file stays byte-identical.
+  final added = <String, Float64List Function()>{
+    'land_bowling': _landBowling,
+    'land_golf': _landGolf,
+    'land_billiards': _landBilliards,
+    'land_american_football': _landAmericanFootball,
+    'land_bowling_single': () => _landBowling(single: true),
+    'land_golf_single': () => _landGolf(single: true),
+    'land_billiards_single': () => _landBilliards(single: true),
+    'land_american_football_single': () => _landAmericanFootball(single: true),
+    'reveal': _reveal,
+    'lock_tap': _lockTap,
+    'unlock': _unlock,
+    'ice_crack': _iceCrack,
+    'ice_break': _iceBreak,
+  };
+  for (final e in added.entries) {
+    _writeWav('assets/audio/sfx/${e.key}.wav', _finish(e.value(), _sfxRate, peakDb: e.key == 'ice_crack' ? -8 : -3), _sfxRate);
+  }
+  print('Generated ${sfx.length + single.length + added.length} effects + 1 music loop.');
 }
 
 // ------------------------------------------------------------------ helpers
@@ -256,6 +277,109 @@ Float64List _landVolleyball({bool single = false}) {
   final b = _buf(single ? 0.2 : 0.45);
   for (final (at, g) in single ? [(0.0, 0.8)] : [(0.0, 0.8), (0.22, 0.22)]) {
     _impact(b, at, g, f0: 160, f1: 98, bodyDecay: 12, noiseGain: 0.6, noiseLp: 900, noiseDecay: 28);
+  }
+  return b;
+}
+
+Float64List _landBowling({bool single = false}) {
+  // Deep, heavy thud; no rebound (like the animation). The full version
+  // lets the low rumble ring out longer.
+  final b = _buf(single ? 0.28 : 0.5);
+  _impact(b, 0, 1, f0: 120, f1: 52, bodyDecay: 9, noiseGain: 0.5, noiseLp: 700, noiseDecay: 60);
+  if (!single) _osc(b, 0, 0.5, (_) => 41, _decay(6, gain: 0.35)); // rumble
+  return b;
+}
+
+Float64List _landGolf({bool single = false}) {
+  final b = _buf(single ? 0.08 : 0.32);
+  // Light, firm "tick" of a hard core.
+  for (final (at, g) in single ? [(0.0, 1.0)] : [(0.0, 1.0), (0.12, 0.4), (0.19, 0.16), (0.23, 0.06)]) {
+    _osc(b, at, 0.05, (_) => 1650, _decay(95, gain: g * 0.55));
+    _impact(b, at, g * 0.7, f0: 980, f1: 760, bodyDecay: 70, noiseGain: 0.5, noiseHp: 3200, noiseDecay: 300);
+  }
+  return b;
+}
+
+Float64List _landBilliards({bool single = false}) {
+  final b = _buf(single ? 0.085 : 0.2);
+  // Glassy, hard "clack" with bright inharmonic partials.
+  _osc(b, 0, 0.09, (_) => 2350, _decay(70, gain: 0.55));
+  _osc(b, 0, 0.07, (_) => 3720, _decay(95, gain: 0.3));
+  _osc(b, 0, 0.12, (_) => 1180, _decay(48, gain: 0.35));
+  _noise(b, 0, 0.02, _decay(420, gain: 0.8), highpass: 3800);
+  if (!single) {
+    _osc(b, 0.09, 0.05, (_) => 2350, _decay(110, gain: 0.12));
+    _noise(b, 0.09, 0.015, _decay(500, gain: 0.25), highpass: 3800);
+  }
+  return b;
+}
+
+Float64List _landAmericanFootball({bool single = false}) {
+  final b = _buf(single ? 0.2 : 0.42);
+  // Soft leather thump, then an uneven wobble tap.
+  _impact(b, 0, 0.9, f0: 175, f1: 92, bodyDecay: 15, noiseGain: 0.55, noiseLp: 1300, noiseDecay: 45);
+  if (!single) _impact(b, 0.22, 0.25, f0: 150, f1: 100, bodyDecay: 22, noiseGain: 0.5, noiseLp: 1100, noiseDecay: 60);
+  return b;
+}
+
+// ------------------------------------------------------------------ mechanics
+
+Float64List _reveal() {
+  final b = _buf(0.75);
+  // Magical shimmer: a rising sweep, then a soft chime.
+  _osc(b, 0, 0.22, (t) => 600 + 2400 * t / 0.22, _decay(9, attack: 0.03, gain: 0.18), wave: 'tri');
+  for (var i = 0; i < 7; i++) {
+    _bell(b, 0.02 + i * 0.03, _note(84 + i * 2), 0.06, decay: 12);
+  }
+  _bell(b, 0.2, _note(88), 0.4, decay: 5);
+  _bell(b, 0.2, _note(95), 0.18, decay: 6);
+  return b;
+}
+
+Float64List _lockTap() {
+  final b = _buf(0.22);
+  // Short metallic rattle of a padlock.
+  _osc(b, 0, 0.1, (_) => 1850, _decay(60, gain: 0.35));
+  _osc(b, 0, 0.1, (_) => 2960, _decay(80, gain: 0.2));
+  _noise(b, 0, 0.03, _decay(200, gain: 0.5), highpass: 2600);
+  _osc(b, 0.07, 0.08, (_) => 1700, _decay(70, gain: 0.25));
+  _noise(b, 0.07, 0.03, _decay(220, gain: 0.35), highpass: 2600);
+  return b;
+}
+
+Float64List _unlock() {
+  final b = _buf(0.9);
+  // Click of the shackle, chain jingle, then a bright confirming chime.
+  _noise(b, 0, 0.02, _decay(300, gain: 0.7), highpass: 2000);
+  _osc(b, 0, 0.06, (_) => 2400, _decay(90, gain: 0.4));
+  for (var i = 0; i < 6; i++) {
+    final at = 0.08 + i * 0.035;
+    _osc(b, at, 0.08, (_) => 2600 + (i % 3) * 420.0, _decay(55, gain: 0.16));
+    _noise(b, at, 0.02, _decay(260, gain: 0.18), highpass: 3500);
+  }
+  _bell(b, 0.25, _note(83), 0.38, decay: 5);
+  _bell(b, 0.31, _note(90), 0.28, decay: 5);
+  return b;
+}
+
+Float64List _iceCrack() {
+  final b = _buf(0.16);
+  // A thin, dry crack.
+  _noise(b, 0, 0.012, _decay(500, gain: 0.9), highpass: 3000);
+  _noise(b, 0.03, 0.01, _decay(600, gain: 0.5), highpass: 4000);
+  _osc(b, 0, 0.06, (_) => 3300, _decay(90, gain: 0.25));
+  return b;
+}
+
+Float64List _iceBreak() {
+  final b = _buf(0.8);
+  // Shatter: a crunch, then many glassy tinkles fading out.
+  _noise(b, 0, 0.12, _decay(30, gain: 0.7), highpass: 1800);
+  _impact(b, 0, 0.4, f0: 400, f1: 220, bodyDecay: 30, noiseGain: 0.4, noiseHp: 2000);
+  final rnd = math.Random(77);
+  for (var i = 0; i < 16; i++) {
+    final at = 0.03 + rnd.nextDouble() * 0.45;
+    _osc(b, at, 0.12, (_) => 2800 + rnd.nextDouble() * 2600, _decay(40 + rnd.nextDouble() * 30, gain: 0.12 * (1 - at)));
   }
   return b;
 }

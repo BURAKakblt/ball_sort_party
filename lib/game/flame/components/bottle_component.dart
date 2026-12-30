@@ -6,6 +6,9 @@ import 'package:flame/events.dart';
 import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
 
+import '../../engine/ball_type.dart';
+import 'mechanic_overlays.dart';
+
 /// Glass bottle. Renders the back of the glass; [BottleFront] renders the
 /// reflective front layer above the balls.
 class BottleComponent extends PositionComponent with TapCallbacks {
@@ -32,6 +35,93 @@ class BottleComponent extends PositionComponent with TapCallbacks {
   double _appear = 0;
 
   static const _shakeTime = 0.42;
+
+  // ---------------------------------------------------------------- mechanics
+  // Pure visuals: the engine decides; BallSortGame mirrors its state here.
+
+  /// Key type of a locked bottle (null = no lock).
+  BallType? lockKey;
+  bool _locked = false;
+  double _unlock = -1; // -1 idle, 0..1 opening animation
+  double _lockWobble = 0;
+  static const unlockTime = 0.62;
+
+  /// Ice: moves needed in total and still needed (0 = thawed).
+  int iceTotal = 0;
+  int _iceRemaining = 0;
+  int _previousCracks = 0;
+  double _crackGrow = 1;
+  double _iceAlpha = 0;
+  double _shatter = -1; // -1 idle, 0..1 breaking animation
+  TextPainter? _iceLabel;
+  int _labelValue = -1;
+  double _labelWidth = 0;
+  static const shatterTime = 0.55;
+
+  /// Counter text, laid out once per value and bottle size (not per frame).
+  TextPainter? get iceLabel {
+    if (_iceRemaining <= 0) return null;
+    if (_iceLabel == null || _labelValue != _iceRemaining || _labelWidth != size.x) {
+      _labelValue = _iceRemaining;
+      _labelWidth = size.x;
+      _iceLabel = TextPainter(
+        text: TextSpan(
+          text: '$_iceRemaining',
+          style: TextStyle(
+            color: const Color(0xFFFFFFFF),
+            fontSize: size.x * 0.32,
+            fontWeight: FontWeight.w900,
+            height: 1,
+            shadows: const [Shadow(color: Color(0xFF0A1540), blurRadius: 2)],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+    }
+    return _iceLabel;
+  }
+
+  bool get locked => _locked;
+  int get iceRemaining => _iceRemaining;
+
+  /// True while a lock opens or ice breaks (effects never stack).
+  bool get isAnimatingMechanic => _unlock >= 0 || _shatter >= 0;
+
+  /// Mirrors a lock. [animate] plays the opening when it goes from locked to
+  /// open; re-locking (undo) is immediate.
+  void setLock(BallType key, {required bool locked, bool animate = false}) {
+    lockKey = key;
+    if (_locked && !locked && animate) _unlock = 0;
+    if (locked) _unlock = -1;
+    _locked = locked;
+  }
+
+  /// Wiggles the padlock (tap on a locked bottle).
+  void nudgeLock() => _lockWobble = 1;
+
+  /// Mirrors ice. [animate] grows a new crack for a counted move and
+  /// shatters the ice when it reaches 0; more remaining moves (undo)
+  /// fade the ice back in.
+  void setIce(int total, int remaining, {bool animate = false}) {
+    if (_iceSynced && total == iceTotal && remaining == _iceRemaining) return;
+    final before = _iceSynced ? _iceRemaining : remaining;
+    final wasFrozen = _iceSynced && iceTotal > 0 && before > 0;
+    _iceSynced = true;
+    iceTotal = total;
+    _iceRemaining = remaining;
+    _previousCracks = IceOverlay.crackCount(before, total);
+    if (remaining > 0) {
+      _shatter = -1;
+      _crackGrow = animate && remaining < before ? 0 : 1;
+      // Frozen again after an undo: fade the ice back in.
+      if (!wasFrozen) _iceAlpha = animate ? 0.01 : 1;
+    } else {
+      _shatter = animate && wasFrozen ? 0 : -1;
+      _iceAlpha = 0;
+    }
+  }
+
+  bool _iceSynced = false;
 
   late final BottleFront front = BottleFront(this);
 
@@ -64,6 +154,17 @@ class BottleComponent extends PositionComponent with TapCallbacks {
     _complete += ((completed ? 1 : 0) - _complete) * math.min(1, dt * 6);
     if (_pulse > 0) _pulse = math.max(0, _pulse - dt * 1.6);
     if (_appear < 1) _appear = math.min(1, _appear + dt * 3);
+    if (_unlock >= 0) {
+      _unlock += dt / unlockTime;
+      if (_unlock >= 1) _unlock = -1;
+    }
+    if (_lockWobble > 0) _lockWobble = math.max(0, _lockWobble - dt / 0.45);
+    if (_crackGrow < 1) _crackGrow = math.min(1, _crackGrow + dt / 0.22);
+    if (_iceRemaining > 0 && _iceAlpha < 1) _iceAlpha = math.min(1, _iceAlpha + dt / 0.2);
+    if (_shatter >= 0) {
+      _shatter += dt / shatterTime;
+      if (_shatter >= 1) _shatter = -1;
+    }
   }
 
   /// Body outline: straight sides with a rounded "test tube" bottom.
@@ -258,6 +359,20 @@ class BottleFront extends PositionComponent {
         ..color = const Color(0x40FFFFFF),
     );
 
+    // Ice sits on the glass, under the rim.
+    if (bottle.iceTotal > 0 && (bottle._iceRemaining > 0 || bottle._shatter >= 0)) {
+      IceOverlay.forSize(w, h, paints.body).paint(
+        canvas,
+        remaining: bottle._iceRemaining,
+        total: bottle.iceTotal,
+        label: bottle.iceLabel,
+        alpha: bottle._iceAlpha,
+        grow: bottle._crackGrow,
+        shatter: bottle._shatter,
+        previousCracks: bottle._previousCracks,
+      );
+    }
+
     // Rim / lip with a small specular glint.
     final lip = paints.lip;
     canvas.drawRRect(lip, paints.lipFill);
@@ -301,6 +416,17 @@ class BottleFront extends PositionComponent {
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
           ..color = const Color(0xFFFFFFFF).withValues(alpha: c),
+      );
+    }
+
+    // Chains and padlock on top of everything.
+    final key = bottle.lockKey;
+    if (key != null && (bottle._locked || bottle._unlock >= 0)) {
+      LockOverlay.forSize(w, h).paint(
+        canvas,
+        key,
+        open: bottle._locked ? 0 : bottle._unlock,
+        wobble: bottle._lockWobble,
       );
     }
     canvas.restore();

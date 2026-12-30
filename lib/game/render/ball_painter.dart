@@ -25,6 +25,15 @@ abstract final class BallArt {
 
       return (record((c) => _paintBody(c, type, r)), record((c) => _paintShade(c, type, r)));
     });
+    if (type.isOval) {
+      // An oval's lighting belongs to its silhouette: it turns as a whole.
+      canvas.save();
+      canvas.rotate(_ovalTilt + rotation);
+      canvas.drawPicture(body);
+      canvas.drawPicture(shade);
+      canvas.restore();
+      return;
+    }
     if (rotation != 0) {
       canvas.save();
       canvas.rotate(rotation);
@@ -47,12 +56,20 @@ abstract final class BallArt {
   }
 
   /// Base color and pattern (rotatable).
+  /// Resting tilt of oval balls (radians), so they read as an oval.
+  static const _ovalTilt = -0.55;
+
+  /// Outline of a ball. Ovals stay inside the round slot (radius [r]).
+  static Path _silhouette(BallType type, double r) => type.isOval
+      ? (Path()..addOval(Rect.fromCenter(center: Offset.zero, width: r * 1.94, height: r * 1.24)))
+      : (Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: r)));
+
   static void _paintBody(Canvas canvas, BallType type, double r) {
     final circle = Rect.fromCircle(center: Offset.zero, radius: r);
     final spec = _specs[type]!;
 
     canvas.save();
-    canvas.clipPath(Path()..addOval(circle));
+    canvas.clipPath(_silhouette(type, r));
 
     // Base body with an off-center light source.
     canvas.drawRect(
@@ -77,16 +94,39 @@ abstract final class BallArt {
         _tennis(canvas, r);
       case BallType.volleyball:
         _volleyball(canvas, r);
+      case BallType.bowling:
+        _bowling(canvas, r);
+      case BallType.golf:
+        _golf(canvas, r);
+      case BallType.billiards:
+        _billiards(canvas, r);
+      case BallType.americanFootball:
+        _americanFootball(canvas, r);
     }
     canvas.restore();
   }
 
   /// Lighting: core shadow, rim light, highlights and outline (fixed).
-  static void _paintShade(Canvas canvas, BallType type, double r) {
+  static void _paintShade(Canvas canvas, BallType type, double r) => _paintLighting(
+    canvas,
+    _specs[type]!,
+    r,
+    _silhouette(type, r),
+    glossy: type == BallType.billiards || type == BallType.bowling,
+    oval: type.isOval,
+  );
+
+  static void _paintLighting(
+    Canvas canvas,
+    _Spec spec,
+    double r,
+    Path silhouette, {
+    bool glossy = false,
+    bool oval = false,
+  }) {
     final circle = Rect.fromCircle(center: Offset.zero, radius: r);
-    final spec = _specs[type]!;
     canvas.save();
-    canvas.clipPath(Path()..addOval(circle));
+    canvas.clipPath(silhouette);
 
     // Core shadow towards the bottom-right for volume.
     canvas.drawRect(
@@ -115,7 +155,11 @@ abstract final class BallArt {
     );
     canvas.restore();
 
-    // Specular highlights.
+    // Specular highlights (an oval keeps them inside its silhouette).
+    if (oval) {
+      canvas.save();
+      canvas.clipPath(silhouette);
+    }
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(-r * 0.32, -r * 0.45),
@@ -134,15 +178,38 @@ abstract final class BallArt {
       r * 0.09,
       Paint()..color = const Color(0xE6FFFFFF),
     );
-    canvas.drawCircle(
-      Offset.zero,
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        // Crisp edge so light balls stand out against glass and background.
-        ..strokeWidth = math.max(1.2, r * 0.055)
-        ..color = spec.dark.withValues(alpha: 0.95),
-    );
+    if (glossy) {
+      // Polished surfaces: a crisp window reflection and a bright rim
+      // bounce on the shadow side, like lacquer or phenolic resin.
+      canvas.save();
+      canvas.clipPath(silhouette);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(-r * 0.3, -r * 0.52), width: r * 0.62, height: r * 0.22),
+          Radius.circular(r * 0.11),
+        ),
+        Paint()..color = const Color(0xB3FFFFFF),
+      );
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset.zero, radius: r * 0.86),
+        math.pi * 0.12,
+        math.pi * 0.42,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = r * 0.07
+          ..color = const Color(0x55E6E0FF),
+      );
+      canvas.restore();
+    }
+    if (oval) canvas.restore();
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      // Crisp edge so light balls stand out against glass and background.
+      ..strokeWidth = math.max(1.2, r * 0.055)
+      ..color = spec.dark.withValues(alpha: 0.95);
+    oval ? canvas.drawPath(silhouette, edge) : canvas.drawCircle(Offset.zero, r, edge);
   }
 
   static Paint _stroke(Color c, double w) => Paint()
@@ -299,12 +366,239 @@ abstract final class BallArt {
     }
   }
 
+  static void _bowling(Canvas canvas, double r) {
+    // Polished resin with soft marbled swirls.
+    final rnd = math.Random(11);
+    const veins = [Color(0x40D9B8FF), Color(0x2EFF8FD6), Color(0x33281050)];
+    for (var i = 0; i < 6; i++) {
+      final y0 = (rnd.nextDouble() * 2 - 1) * r;
+      final y1 = (rnd.nextDouble() * 2 - 1) * r;
+      canvas.drawPath(
+        Path()
+          ..moveTo(-r * 1.1, y0)
+          ..cubicTo(-r * 0.3, y0 + (rnd.nextDouble() - 0.5) * r * 1.6, r * 0.3, y1 + (rnd.nextDouble() - 0.5) * r * 1.6, r * 1.1, y1),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r * (0.06 + rnd.nextDouble() * 0.12)
+          ..color = veins[i % veins.length]
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.05),
+      );
+    }
+    // Two finger holes and a thumb hole, with depth.
+    void hole(Offset at, double hr) {
+      canvas.drawCircle(at, hr * 1.18, Paint()..color = const Color(0x40100326));
+      canvas.drawCircle(
+        at,
+        hr,
+        Paint()
+          ..shader = ui.Gradient.radial(at + Offset(-hr * 0.35, -hr * 0.4), hr * 1.25, [
+            const Color(0xFF020006),
+            const Color(0xFF12052A),
+            const Color(0xFF4A2590),
+          ], [0, 0.55, 1]),
+      );
+      // The far inner wall catches the light; the near rim is bright.
+      canvas.drawArc(
+        Rect.fromCircle(center: at, radius: hr * 0.78),
+        -0.1,
+        math.pi * 0.62,
+        false,
+        _stroke(const Color(0x88B894FF), hr * 0.2),
+      );
+      canvas.drawArc(
+        Rect.fromCircle(center: at, radius: hr * 1.06),
+        math.pi * 1.05,
+        math.pi * 0.5,
+        false,
+        _stroke(const Color(0x66FFFFFF), hr * 0.13),
+      );
+    }
+
+    hole(Offset(-r * 0.22, -r * 0.36), r * 0.13);
+    hole(Offset(r * 0.18, -r * 0.4), r * 0.13);
+    hole(Offset(-r * 0.03, r * 0.1), r * 0.165);
+  }
+
+  static void _golf(Canvas canvas, double r) {
+    // Dimples spread evenly over the sphere (Fibonacci lattice) and drawn
+    // with perspective: round in the middle, thin ovals towards the edge.
+    final n = r < 16 ? 90 : 190;
+    const golden = 2.399963229728653; // π (3 − √5)
+    final shadow = Paint()..color = const Color(0x3D4A5F80);
+    final lit = Paint()..color = const Color(0x8CFFFFFF);
+    final dimple = r * (n == 90 ? 0.12 : 0.085);
+    for (var i = 0; i < n; i++) {
+      final y = 1 - 2 * (i + 0.5) / n;
+      final ring = math.sqrt(1 - y * y);
+      final a = golden * i;
+      final x = math.cos(a) * ring, z = math.sin(a) * ring;
+      if (z < 0.12) continue; // back side
+      canvas.save();
+      canvas.translate(x * r, y * r);
+      canvas.rotate(math.atan2(y, x));
+      final squeeze = z.clamp(0.3, 1.0);
+      final rect = Rect.fromCenter(center: Offset.zero, width: dimple * 2 * squeeze, height: dimple * 2);
+      canvas.drawOval(rect, shadow);
+      canvas.drawOval(rect.shift(Offset(dimple * 0.28 * squeeze, 0)).deflate(dimple * 0.3), lit);
+      canvas.restore();
+    }
+  }
+
+  static void _billiards(Canvas canvas, double r) {
+    // White number disc facing the viewer with a readable 8.
+    final c = Offset(r * 0.05, r * 0.03);
+    canvas.drawCircle(c, r * 0.45, Paint()..color = const Color(0xFFFAFAFF));
+    canvas.drawCircle(c, r * 0.45, _stroke(const Color(0x40000000), r * 0.025));
+    final ink = _stroke(const Color(0xFF0C0C14), r * 0.085);
+    canvas.drawOval(Rect.fromCenter(center: c + Offset(0, -r * 0.12), width: r * 0.24, height: r * 0.19), ink);
+    canvas.drawOval(Rect.fromCenter(center: c + Offset(0, r * 0.11), width: r * 0.3, height: r * 0.24), ink);
+  }
+
+  static void _americanFootball(Canvas canvas, double r) {
+    // Drawn in the oval's own frame: long axis horizontal (see _ovalTilt).
+    final rx = r * 0.97, ry = r * 0.62;
+    // Pebbled leather.
+    final rnd = math.Random(5);
+    final grain = Paint()..color = const Color(0x1F2A0F02);
+    for (var i = 0; i < 90; i++) {
+      canvas.drawCircle(
+        Offset((rnd.nextDouble() * 2 - 1) * rx, (rnd.nextDouble() * 2 - 1) * ry),
+        r * 0.022,
+        grain,
+      );
+    }
+    // Panel seams from tip to tip.
+    final seam = _stroke(const Color(0x8C3A1806), r * 0.028);
+    canvas.drawPath(Path()..moveTo(-rx, 0)..quadraticBezierTo(0, -ry * 0.62, rx, 0), seam);
+    canvas.drawPath(Path()..moveTo(-rx, 0)..quadraticBezierTo(0, ry * 0.62, rx, 0), seam);
+    // White stripes near both tips, curved with the surface.
+    final stripe = _stroke(const Color(0xFFF6F1E8), r * 0.085)..strokeCap = StrokeCap.butt;
+    for (final sx in [-0.64, 0.64]) {
+      final x = rx * sx;
+      final h = ry * math.sqrt(1 - sx * sx);
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, -h)
+          ..quadraticBezierTo(x + (sx < 0 ? -1 : 1) * r * 0.1, 0, x, h),
+        stripe,
+      );
+    }
+    // Laces: a centre seam with cross stitches.
+    final lace = _stroke(const Color(0xFFFFFFFF), r * 0.05);
+    final y = -ry * 0.28;
+    canvas.drawLine(Offset(-rx * 0.34, y), Offset(rx * 0.34, y), lace);
+    for (var i = 0; i < 7; i++) {
+      final x = -rx * 0.27 + i * rx * 0.09;
+      canvas.drawLine(Offset(x, y - ry * 0.13), Offset(x, y + ry * 0.13), _stroke(const Color(0xFFFFFFFF), r * 0.038));
+    }
+  }
+
+  // ------------------------------------------------------------------ mystery
+
+  static final Map<int, ui.Picture> _mysteryCache = {};
+
+  static const _mysterySpec = _Spec(Color(0xFF6A4BE0), Color(0xFF2B1D7E), Color(0xFF0C0830));
+
+  /// A hidden ball: the same for every type, so nothing gives the real one
+  /// away. Cached per radius like the sport balls.
+  static void drawMystery(Canvas canvas, double r) {
+    final key = (r * 4).round();
+    final picture = _mysteryCache.putIfAbsent(key, () {
+      final recorder = ui.PictureRecorder();
+      _paintMystery(Canvas(recorder), r);
+      return recorder.endRecording();
+    });
+    canvas.drawPicture(picture);
+  }
+
+  static void _paintMystery(Canvas canvas, double r) {
+    final circle = Rect.fromCircle(center: Offset.zero, radius: r);
+    final silhouette = Path()..addOval(circle);
+    // Soft halo.
+    canvas.drawCircle(
+      Offset.zero,
+      r * 1.08,
+      Paint()
+        ..color = const Color(0x557C5CFF)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.16),
+    );
+    canvas.save();
+    canvas.clipPath(silhouette);
+    canvas.drawRect(
+      circle,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(-r * 0.35, -r * 0.4),
+          r * 1.45,
+          [_mysterySpec.light, _mysterySpec.base, _mysterySpec.dark],
+          [0, 0.55, 1],
+        ),
+    );
+    // Iridescent reflections: turquoise and violet sweeps.
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset.zero, radius: r * 0.82),
+      math.pi * 0.05,
+      math.pi * 0.55,
+      false,
+      _stroke(const Color(0x992EE6D6), r * 0.12)..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.06),
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset.zero, radius: r * 0.7),
+      math.pi * 1.1,
+      math.pi * 0.45,
+      false,
+      _stroke(const Color(0x88C77DFF), r * 0.1)..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.05),
+    );
+    // Tiny stars.
+    final star = Paint()..color = const Color(0xD9FFFFFF);
+    for (final (x, y, s) in [(0.52, -0.42, 0.09), (-0.58, 0.3, 0.07), (0.42, 0.55, 0.06)]) {
+      canvas.drawPath(_sparkle(Offset(r * x, r * y), r * s), star);
+    }
+    canvas.restore();
+    // Big golden question mark with a soft drop shadow.
+    final q = _questionMark(r);
+    canvas.save();
+    canvas.translate(r * 0.03, r * 0.05);
+    canvas.drawPath(q.hook, _stroke(const Color(0x66080420), r * 0.17));
+    canvas.drawCircle(q.dot, r * 0.1, Paint()..color = const Color(0x66080420));
+    canvas.restore();
+    final gold = Paint()
+      ..shader = ui.Gradient.linear(Offset(0, -r * 0.5), Offset(0, r * 0.5), [
+        const Color(0xFFFFF4B8),
+        const Color(0xFFFFC53D),
+        const Color(0xFFF29A12),
+      ], [0, 0.5, 1]);
+    canvas.drawPath(q.hook, _stroke(const Color(0xFFFFC53D), r * 0.15)..shader = gold.shader);
+    canvas.drawCircle(q.dot, r * 0.09, gold);
+    _paintLighting(canvas, _mysterySpec, r, silhouette, glossy: true);
+  }
+
+  static ({Path hook, Offset dot}) _questionMark(double r) {
+    final c = Offset(0, -r * 0.16);
+    final hook = Path()
+      ..addArc(Rect.fromCircle(center: c, radius: r * 0.24), math.pi * 1.05, math.pi * 1.3)
+      ..quadraticBezierTo(0, c.dy + r * 0.24, 0, r * 0.16);
+    return (hook: hook, dot: Offset(0, r * 0.38));
+  }
+
+  static Path _sparkle(Offset c, double s) => Path()
+    ..moveTo(c.dx, c.dy - s)
+    ..quadraticBezierTo(c.dx, c.dy, c.dx + s, c.dy)
+    ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + s)
+    ..quadraticBezierTo(c.dx, c.dy, c.dx - s, c.dy)
+    ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - s)
+    ..close();
+
   static const _specs = {
     BallType.basketball: _Spec(Color(0xFFFFB067), Color(0xFFF2711C), Color(0xFF9E3A06)),
     BallType.football: _Spec(Color(0xFFFFFFFF), Color(0xFFEDEFF6), Color(0xFF9DA3B8)),
     BallType.baseball: _Spec(Color(0xFFFFFEF8), Color(0xFFF4ECDD), Color(0xFFB3A48F)),
     BallType.tennis: _Spec(Color(0xFFF4FF8A), Color(0xFFCBEA2C), Color(0xFF6E9010)),
     BallType.volleyball: _Spec(Color(0xFFFFFFFF), Color(0xFFF0F2FF), Color(0xFF8E97C2)),
+    BallType.bowling: _Spec(Color(0xFFB48CFF), Color(0xFF5B27AA), Color(0xFF1C0742)),
+    BallType.golf: _Spec(Color(0xFFFFFFFF), Color(0xFFEFF3F9), Color(0xFF7F92B0)),
+    BallType.billiards: _Spec(Color(0xFF6E6E86), Color(0xFF17171F), Color(0xFF020203)),
+    BallType.americanFootball: _Spec(Color(0xFFD4935A), Color(0xFF8E4C1F), Color(0xFF44200A)),
   };
 }
 

@@ -17,12 +17,14 @@ import '../../economy/economy_service.dart';
 import '../../game/engine/failure_monitor.dart';
 import '../../debug/session_trace.dart';
 import '../../game/engine/game_engine.dart';
+import '../../game/engine/mechanics.dart';
 import '../../game/flame/ball_sort_game.dart';
 import '../../game/levels/level.dart';
 import '../../game/session/level_session.dart';
 import '../../services/rewarded_ad_service.dart';
 import '../settings/settings_screen.dart';
 import 'level_complete_overlay.dart';
+import 'mechanic_tutorial.dart';
 import 'out_of_lives_screen.dart';
 import 'rescue_overlay.dart';
 
@@ -68,6 +70,8 @@ class _GameScreenState extends State<GameScreen> {
       },
       onSolved: _onSolved,
       onSettled: _checkFailure,
+      onMechanic: _onMechanic,
+      onBlocked: _onBlocked,
     ),
   );
   final _random = Random.secure();
@@ -117,6 +121,12 @@ class _GameScreenState extends State<GameScreen> {
       // The player may have left before the last failure check finished.
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkFailure());
     }
+    if (!_session.isFailed && widget.level.mechanics.kinds.isNotEmpty) {
+      // First encounter with a mechanic: a short card (once per mechanic).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showMechanicTutorials(context, widget.level, _progress);
+      });
+    }
   }
 
   @override
@@ -128,6 +138,8 @@ class _GameScreenState extends State<GameScreen> {
 
   void _onInvalid(InvalidReason reason) {
     // Invalid input never costs lives or coins and never changes the board.
+    // Locked / frozen bottles have their own sound and hint (_onBlocked).
+    if (reason == InvalidReason.locked || reason == InvalidReason.frozen) return;
     _audio.play(Sfx.invalid);
     _invalidCount++;
     if (_invalidCount <= 2 && reason == InvalidReason.mismatch) {
@@ -137,10 +149,33 @@ class _GameScreenState extends State<GameScreen> {
       );
     } else if (_invalidCount <= 2 && reason == InvalidReason.targetFull) {
       showToast(context, 'Bu şişe dolu!');
-    } else if (reason == InvalidReason.locked) {
-      showToast(context, 'Bu şişe kilitli: anahtar topları tamamla');
-    } else if (reason == InvalidReason.frozen) {
-      showToast(context, 'Bu şişe buzlu: birkaç hamle sonra çözülecek');
+    }
+  }
+
+  static const _mechanicSounds = {
+    MechanicEvent.reveal: Sfx.reveal,
+    MechanicEvent.lockedTap: Sfx.lockTap,
+    MechanicEvent.unlock: Sfx.unlock,
+    MechanicEvent.iceCrack: Sfx.iceCrack,
+    MechanicEvent.iceBreak: Sfx.iceBreak,
+    MechanicEvent.frozenTap: Sfx.iceCrack,
+  };
+
+  void _onMechanic(MechanicEvent event) {
+    final sfx = _mechanicSounds[event];
+    if (sfx != null) _audio.play(sfx);
+  }
+
+  /// Explains a locked / frozen bottle (always: it is never obvious).
+  void _onBlocked(int bottle, InvalidReason reason) {
+    final modifier = _engine.state.modifiers[bottle];
+    switch (modifier) {
+      case LockModifier(:final key):
+        showToast(context, MechanicCopy.lockedHint(key));
+      case final IceModifier ice:
+        showToast(context, MechanicCopy.frozenHint(ice.remaining(_engine.state)));
+      case null:
+        break;
     }
   }
 

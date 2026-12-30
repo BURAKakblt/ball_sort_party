@@ -84,6 +84,14 @@ class LandingProfile {
       bounceTime: 0.22,
       squash: 0.09,
     ),
+    // Heavy: drops hard and stays put; it barely deforms.
+    BallType.bowling: LandingProfile(dropTime: 0.17, bounceTime: 0.3, squash: 0.03),
+    // Light and lively: quick, small hops.
+    BallType.golf: LandingProfile(dropTime: 0.11, bounces: [0.2, 0.07, 0.025], bounceTime: 0.12, squash: 0.03),
+    // Hard phenolic resin: one tiny click back.
+    BallType.billiards: LandingProfile(dropTime: 0.1, bounces: [0.045], bounceTime: 0.09, squash: 0.015),
+    // Soft leather: a wobbling, uneven settle.
+    BallType.americanFootball: LandingProfile(dropTime: 0.16, bounces: [0.12], bounceTime: 0.22, squash: 0.08, spin: 1.1),
   };
 
   /// No rebounds or spin (reduce-motion setting).
@@ -113,6 +121,26 @@ class BallComponent extends PositionComponent {
   VoidCallback? _pendingSettle;
 
   bool lifted = false;
+
+  /// Mystery ball: drawn as the question-mark ball until revealed. The real
+  /// [type] is never drawn (or heard) while hidden.
+  bool _hidden = false;
+  double _reveal = -1; // -1 idle, 0..1 reveal animation
+  static const revealTime = 0.44;
+
+  bool get hidden => _hidden;
+  bool get isRevealing => _reveal >= 0;
+
+  /// What this frame draws: the question-mark ball, never the real one,
+  /// until the reveal has passed its swap point.
+  bool get showsMystery => _hidden || (_reveal >= 0 && _reveal < 0.45);
+
+  /// Mirrors the engine. Hiding is only ever set on creation; [animate]
+  /// plays the reveal when a hidden ball becomes visible.
+  void setHidden(bool value, {bool animate = false}) {
+    if (_hidden && !value && animate && !reduceMotion) _reveal = 0;
+    _hidden = value;
+  }
   double _squash = 0; // seconds remaining
   double _squashAmount = 0.13;
   double _wiggle = 0;
@@ -197,6 +225,8 @@ class BallComponent extends PositionComponent {
     ]);
     _pendingSettle = onSettled;
     lifted = true;
+    // An oval tumbles end over end through the air and settles upright.
+    if (type.isOval && !reduceMotion) _startSpin(math.pi * 2, 0.62);
   }
 
   List<_Segment> _dropSegments(Vector2 slot, VoidCallback? onLand) {
@@ -308,6 +338,10 @@ class BallComponent extends PositionComponent {
     } else if (_pop < 1) {
       _pop = math.min(1, _pop + dt / 0.35);
     }
+    if (_reveal >= 0) {
+      _reveal += dt / revealTime;
+      if (_reveal >= 1) _reveal = -1;
+    }
     if (_hopDelay >= 0) {
       _hopDelay -= dt;
       if (_hopDelay < 0) _hop = _hopTime;
@@ -350,7 +384,31 @@ class BallComponent extends PositionComponent {
       canvas.rotate(math.sin(p * math.pi * 6) * 0.25 * (1 - p));
     }
     canvas.scale(sx, sy);
-    BallArt.draw(canvas, type, r, rotation: _spin);
+    // Reveal: the mystery ball shrinks and turns, a flash hides the swap,
+    // the real ball pops back. The real art only appears after the swap.
+    final reveal = _reveal;
+    final showMystery = showsMystery;
+    if (reveal >= 0) {
+      final shrink = reveal < 0.45
+          ? 1 - 0.24 * Curves.easeIn.transform(reveal / 0.45)
+          : 0.76 + 0.24 * Curves.easeOutBack.transform((reveal - 0.45) / 0.55);
+      canvas.rotate((reveal < 0.45 ? reveal / 0.45 : 1 - (reveal - 0.45) / 0.55) * 0.55);
+      canvas.scale(shrink, shrink);
+    }
+    if (showMystery) {
+      BallArt.drawMystery(canvas, r);
+    } else {
+      BallArt.draw(canvas, type, r, rotation: _spin);
+    }
+    if (reveal >= 0) {
+      final flash = math.sin(((reveal - 0.2) / 0.5).clamp(0, 1) * math.pi);
+      if (flash > 0) {
+        _flash.color = Color.fromRGBO(220, 255, 250, 0.85 * flash);
+        canvas.drawCircle(Offset.zero, r * (0.8 + 0.5 * flash), _flash);
+      }
+    }
     canvas.restore();
   }
+
+  static final _flash = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
 }
