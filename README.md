@@ -66,6 +66,14 @@ Uzman (51–100), Usta (101–150), Efsane (151–200). 200 kalıcı bir sınır
   transferden sonra çözülür) `lib/game/engine/mechanics.dart` içinde. Yeni bir şişe mekaniği,
   `BottleModifier` alt sınıfı ve `verify.ts` karşılığıyla eklenir; motor, çözücü ve karıştırma
   yalnızca bu arayüzü kullanır. Bölüm başına en fazla 9 şişe (+1 ekstra) ve 7 top türü.
+- **Toplar:** 9 spor topu (1.0'ın beşi + bowling `W`, golf `G`, bilardo `P`, Amerikan futbolu
+  `A`). Kodlar kalıcıdır. Yeni dört top henüz hiçbir bölümde kullanılmıyor.
+- **Ön izleme (yalnızca geliştirici):** toplar, mekanik animasyonları, sesler ve öğretici kartlar
+  gerçek oynanabilir tahtalarda: `flutter run -t lib/main_preview.dart`. Doğrudan bir tahtayı açıp
+  demosunu oynatmak için: `--dart-define=PREVIEW_PAGE=1 --dart-define=PREVIEW_BOARD=4
+  --dart-define=PREVIEW_AUTOPLAY=true`. Bellek içi kayıt kullanır; Firebase, reklam ve gerçek
+  ilerlemeye dokunmaz; release derlemesinde açılmaz. Ekran görüntüleri:
+  `flutter test tool/visual_review/capture_test.dart` → `artifacts/visual-review/`.
 - **Ritim:** her 10. bölüm grup finali, her 50. bölüm kilometre taşı, grubun 6. bölümü nefes
   aldıran bölümdür (`LevelRhythm`). Zorluk doğrusal ve sonsuz artmaz.
 
