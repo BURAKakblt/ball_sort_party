@@ -69,11 +69,21 @@ Uzman (51–100), Usta (101–150), Efsane (151–200). 200 kalıcı bir sınır
 - **Toplar:** 9 spor topu (1.0'ın beşi + bowling `W`, golf `G`, bilardo `P`, Amerikan futbolu
   `A`). Kodlar kalıcıdır. Yeni dört top henüz hiçbir bölümde kullanılmıyor.
 - **Ön izleme (yalnızca geliştirici):** toplar, mekanik animasyonları, sesler ve öğretici kartlar
-  gerçek oynanabilir tahtalarda: `flutter run -t lib/main_preview.dart`. Doğrudan bir tahtayı açıp
-  demosunu oynatmak için: `--dart-define=PREVIEW_PAGE=1 --dart-define=PREVIEW_BOARD=4
-  --dart-define=PREVIEW_AUTOPLAY=true`. Bellek içi kayıt kullanır; Firebase, reklam ve gerçek
-  ilerlemeye dokunmaz; release derlemesinde açılmaz. Ekran görüntüleri:
-  `flutter test tool/visual_review/capture_test.dart` → `artifacts/visual-review/`.
+  gerçek oynanabilir tahtalarda. Bellek içi kayıt kullanır; Firebase, reklam ve gerçek ilerlemeye
+  dokunmaz; release derlemesinde açılmaz.
+  - Simülatör: `flutter run -t lib/main_preview.dart` ya da ayrı uygulama olarak
+    `SIM_UDID=<udid> tool/build_ios_preview.sh`.
+  - Gerçek iPhone: yalnızca `IOS_DEVICE_ID=<id> tool/build_ios_preview.sh --device`. Bu derleme
+    ayrı bundle ID (`com.ballsortparty.ballSortParty.preview`, adı "BSP Ön İzleme") kullanır;
+    TestFlight uygulamasının yerine geçmez, onun kayıtlarına erişemez. Gerçek cihazda
+    `flutter run -t lib/main_preview.dart` kullanma: üretim bundle ID'siyle kurulur ve TestFlight
+    uygulamasının yerini alır.
+  - Açılış durumu: `--dart-define=PREVIEW_PAGE=1 --dart-define=PREVIEW_BOARD=3
+    --dart-define=PREVIEW_AUTOPLAY=true --dart-define=PREVIEW_STEPS=2` (aynı adlar simülatörde
+    yeniden derlemeden `SIMCTL_CHILD_PREVIEW_PAGE=1 xcrun simctl launch ...` ile de verilebilir).
+  - Görsel inceleme: `flutter test tool/visual_review/capture_test.dart` ve
+    `tool/visual_review/closeups_test.dart` → `artifacts/visual-review/`. Bu klasör git dışındadır;
+    ekran görüntüleri ve kayıtlar depoya eklenmez.
 - **Ritim:** her 10. bölüm grup finali, her 50. bölüm kilometre taşı, grubun 6. bölümü nefes
   aldıran bölümdür (`LevelRhythm`). Zorluk doğrusal ve sonsuz artmaz.
 

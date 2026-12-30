@@ -24,6 +24,7 @@ import '../../game/session/level_session.dart';
 import '../../services/rewarded_ad_service.dart';
 import '../settings/settings_screen.dart';
 import 'level_complete_overlay.dart';
+import 'board_semantics.dart';
 import 'mechanic_tutorial.dart';
 import 'out_of_lives_screen.dart';
 import 'rescue_overlay.dart';
@@ -164,6 +165,7 @@ class _GameScreenState extends State<GameScreen> {
   void _onMechanic(MechanicEvent event) {
     final sfx = _mechanicSounds[event];
     if (sfx != null) _audio.play(sfx);
+    if (mounted) announceMechanic(context, event);
   }
 
   /// Explains a locked / frozen bottle (always: it is never obvious).
@@ -606,7 +608,7 @@ class _GameScreenState extends State<GameScreen> {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: GameWidget(game: _game),
+                        child: BoardSemantics(game: _game, child: GameWidget(game: _game)),
                       ),
                     ),
                     if (rescue == null)

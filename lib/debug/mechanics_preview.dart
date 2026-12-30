@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import '../game/engine/mechanics.dart';
 import '../game/flame/ball_sort_game.dart';
 import '../game/levels/level.dart';
 import '../game/render/ball_painter.dart';
+import '../screens/game/board_semantics.dart';
 import '../screens/game/mechanic_tutorial.dart';
 
 /// DEVELOPER ONLY: previews the 1.1 balls and mechanics on real, playable
@@ -31,6 +33,7 @@ class MechanicsPreviewApp extends StatelessWidget {
     this.initialPage = 0,
     this.initialBoard = 0,
     this.autoplay = false,
+    this.autoplaySteps = -1,
     this.theme,
   });
 
@@ -41,6 +44,9 @@ class MechanicsPreviewApp extends StatelessWidget {
 
   /// Plays the selected board's script on open (screenshots).
   final bool autoplay;
+
+  /// Moves of the demo to play on open (-1 = all of them).
+  final int autoplaySteps;
   final ThemeData? theme;
 
   @override
@@ -51,7 +57,12 @@ class MechanicsPreviewApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Ball Sort Party — Ön İzleme',
       theme: theme ?? AppTheme.dark,
-      home: MechanicsPreviewScreen(initialPage: initialPage, initialBoard: initialBoard, autoplay: autoplay),
+      home: MechanicsPreviewScreen(
+        initialPage: initialPage,
+        initialBoard: initialBoard,
+        autoplay: autoplay,
+        autoplaySteps: autoplaySteps,
+      ),
     ),
   );
 }
@@ -146,11 +157,18 @@ const previewBoards = [
 ];
 
 class MechanicsPreviewScreen extends StatefulWidget {
-  const MechanicsPreviewScreen({super.key, this.initialPage = 0, this.initialBoard = 0, this.autoplay = false});
+  const MechanicsPreviewScreen({
+    super.key,
+    this.initialPage = 0,
+    this.initialBoard = 0,
+    this.autoplay = false,
+    this.autoplaySteps = -1,
+  });
 
   final int initialPage;
   final int initialBoard;
   final bool autoplay;
+  final int autoplaySteps;
 
   @override
   State<MechanicsPreviewScreen> createState() => _MechanicsPreviewScreenState();
@@ -169,20 +187,22 @@ class _MechanicsPreviewScreenState extends State<MechanicsPreviewScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              Padding(
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                child: Row(
                   children: [
                     const Icon(Icons.science_rounded, color: AppColors.turquoise),
-                    const Text('ÖN İZLEME (DEBUG)', style: AppText.label),
+                    const SizedBox(width: 4),
+                    const Text('ÖN İZLEME', style: AppText.label),
                     for (var i = 0; i < _pages.length; i++)
-                      ChoiceChip(
-                        label: Text(_pages[i]),
-                        selected: _page == i,
-                        onSelected: (_) => setState(() => _page = i),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: ChoiceChip(
+                          label: Text(_pages[i]),
+                          selected: _page == i,
+                          onSelected: (_) => setState(() => _page = i),
+                        ),
                       ),
                   ],
                 ),
@@ -190,7 +210,11 @@ class _MechanicsPreviewScreenState extends State<MechanicsPreviewScreen> {
               Expanded(
                 child: switch (_page) {
                   0 => const BallGalleryPage(),
-                  1 => PreviewBoardsPage(initialBoard: widget.initialBoard, autoplay: widget.autoplay),
+                  1 => PreviewBoardsPage(
+                    initialBoard: widget.initialBoard,
+                    autoplay: widget.autoplay,
+                    autoplaySteps: widget.autoplaySteps,
+                  ),
                   2 => const SoundsPage(),
                   _ => const TutorialCardsPage(),
                 },
@@ -254,10 +278,11 @@ class _MysteryPainter extends CustomPainter {
 
 /// Real boards running the real engine and renderer.
 class PreviewBoardsPage extends StatefulWidget {
-  const PreviewBoardsPage({super.key, this.initialBoard = 0, this.autoplay = false});
+  const PreviewBoardsPage({super.key, this.initialBoard = 0, this.autoplay = false, this.autoplaySteps = -1});
 
   final int initialBoard;
   final bool autoplay;
+  final int autoplaySteps;
 
   @override
   State<PreviewBoardsPage> createState() => _PreviewBoardsPageState();
@@ -272,7 +297,9 @@ class _PreviewBoardsPageState extends State<PreviewBoardsPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.autoplay) WidgetsBinding.instance.addPostFrameCallback((_) => _autoplay());
+    if (widget.autoplay) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoplay(steps: widget.autoplaySteps));
+    }
   }
 
   static const _sounds = {
@@ -328,9 +355,10 @@ class _PreviewBoardsPageState extends State<PreviewBoardsPage> {
     });
   }
 
-  void _autoplay() {
+  void _autoplay({int steps = -1}) {
     _restart();
-    final script = previewBoards[_board].script;
+    final all = previewBoards[_board].script;
+    final script = steps < 0 ? all : all.take(steps).toList();
     var i = 0;
     _auto = Timer.periodic(const Duration(milliseconds: 900), (t) {
       if (i >= script.length || !mounted) return t.cancel();
@@ -351,70 +379,100 @@ class _PreviewBoardsPageState extends State<PreviewBoardsPage> {
   Widget build(BuildContext context) {
     final b = previewBoards[_board];
     final p = AppScope.of(context);
-    return Column(
+    final boardChips = [
+      for (var i = 0; i < previewBoards.length; i++)
+        ChoiceChip(
+          label: Text(previewBoards[i].title),
+          selected: _board == i,
+          onSelected: (_) => _restart(board: i),
+        ),
+    ];
+    Widget button(String label, IconData icon, VoidCallback onPressed, {bool navy = false}) => GameButton(
+      label: label,
+      icon: icon,
+      height: 40,
+      fontSize: 13,
+      palette: navy ? ButtonPalette.navy : ButtonPalette.turquoise,
+      onPressed: onPressed,
+    );
+    final buttons = [
+      button('YENİDEN', Icons.replay_rounded, _restart),
+      button('OTOMATİK', Icons.play_arrow_rounded, _autoplay),
+      button('GERİ AL', Icons.undo_rounded, () => _game.undo(), navy: true),
+      button('+ŞİŞE', Icons.add_rounded, () => _game.addExtraBottle(), navy: true),
+    ];
+    final toggles = Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 4,
       children: [
-        SizedBox(
-          height: 40,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+        FilterChip(label: const Text('Az hareket'), selected: p.reduceMotion, onSelected: (v) => p.setReduceMotion(v)),
+        FilterChip(label: const Text('Titreşim'), selected: p.hapticsOn, onSelected: (v) => p.setHaptics(v)),
+      ],
+    );
+    final note = Text(b.note, style: AppText.body, textAlign: TextAlign.center);
+    // The board always gets its own box: controls never sit on top of it.
+    final board = BoardSemantics(
+      game: _game,
+      child: GameWidget(key: ValueKey(_epoch), game: _game),
+    );
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth > c.maxHeight * 1.2) {
+          // Landscape: board on the left, everything else in a side panel.
+          return Row(
             children: [
-              for (var i = 0; i < previewBoards.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(previewBoards[i].title),
-                    selected: _board == i,
-                    onSelected: (_) => _restart(board: i),
+              Expanded(child: board),
+              SizedBox(
+                width: math.min(300, c.maxWidth * 0.36),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(0, 4, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(spacing: 6, runSpacing: 6, children: boardChips),
+                      const SizedBox(height: 8),
+                      note,
+                      const SizedBox(height: 10),
+                      for (final btn in buttons) Padding(padding: const EdgeInsets.only(bottom: 8), child: btn),
+                      toggles,
+                    ],
                   ),
                 ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-          child: Text(b.note, style: AppText.body, textAlign: TextAlign.center),
-        ),
-        Expanded(child: GameWidget(key: ValueKey(_epoch), game: _game)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              GameButton(label: 'YENİDEN', icon: Icons.replay_rounded, height: 44, fontSize: 14, onPressed: _restart),
-              GameButton(label: 'OTOMATİK', icon: Icons.play_arrow_rounded, height: 44, fontSize: 14, onPressed: _autoplay),
-              GameButton(
-                label: 'GERİ AL',
-                icon: Icons.undo_rounded,
-                height: 44,
-                fontSize: 14,
-                palette: ButtonPalette.navy,
-                onPressed: () => _game.undo(),
-              ),
-              GameButton(
-                label: '+ŞİŞE',
-                icon: Icons.add_rounded,
-                height: 44,
-                fontSize: 14,
-                palette: ButtonPalette.navy,
-                onPressed: () => _game.addExtraBottle(),
-              ),
-              FilterChip(
-                label: const Text('Az hareket'),
-                selected: p.reduceMotion,
-                onSelected: (v) => p.setReduceMotion(v),
-              ),
-              FilterChip(
-                label: const Text('Titreşim'),
-                selected: p.hapticsOn,
-                onSelected: (v) => p.setHaptics(v),
               ),
             ],
-          ),
-        ),
-      ],
+          );
+        }
+        return Column(
+          children: [
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [for (final chip in boardChips) Padding(padding: const EdgeInsets.only(right: 6), child: chip)],
+              ),
+            ),
+            Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: note),
+            Expanded(child: board),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+              child: Column(
+                children: [
+                  for (final pair in [buttons.sublist(0, 2), buttons.sublist(2)])
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [Expanded(child: pair[0]), const SizedBox(width: 8), Expanded(child: pair[1])],
+                      ),
+                    ),
+                  toggles,
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

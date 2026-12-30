@@ -53,33 +53,11 @@ class BottleComponent extends PositionComponent with TapCallbacks {
   double _crackGrow = 1;
   double _iceAlpha = 0;
   double _shatter = -1; // -1 idle, 0..1 breaking animation
-  TextPainter? _iceLabel;
-  int _labelValue = -1;
-  double _labelWidth = 0;
   static const shatterTime = 0.55;
+  double _iceClock = 0;
 
-  /// Counter text, laid out once per value and bottle size (not per frame).
-  TextPainter? get iceLabel {
-    if (_iceRemaining <= 0) return null;
-    if (_iceLabel == null || _labelValue != _iceRemaining || _labelWidth != size.x) {
-      _labelValue = _iceRemaining;
-      _labelWidth = size.x;
-      _iceLabel = TextPainter(
-        text: TextSpan(
-          text: '$_iceRemaining',
-          style: TextStyle(
-            color: const Color(0xFFFFFFFF),
-            fontSize: size.x * 0.32,
-            fontWeight: FontWeight.w900,
-            height: 1,
-            shadows: const [Shadow(color: Color(0xFF0A1540), blurRadius: 2)],
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-    }
-    return _iceLabel;
-  }
+  /// 0..1, breathing while the ice has one move left (ready to break).
+  double get icePulse => _iceRemaining == 1 ? 0.5 - 0.5 * math.cos(_iceClock * math.pi * 2 / 1.2) : 0;
 
   bool get locked => _locked;
   int get iceRemaining => _iceRemaining;
@@ -161,6 +139,7 @@ class BottleComponent extends PositionComponent with TapCallbacks {
     if (_lockWobble > 0) _lockWobble = math.max(0, _lockWobble - dt / 0.45);
     if (_crackGrow < 1) _crackGrow = math.min(1, _crackGrow + dt / 0.22);
     if (_iceRemaining > 0 && _iceAlpha < 1) _iceAlpha = math.min(1, _iceAlpha + dt / 0.2);
+    _iceClock = _iceRemaining == 1 ? _iceClock + dt : 0;
     if (_shatter >= 0) {
       _shatter += dt / shatterTime;
       if (_shatter >= 1) _shatter = -1;
@@ -365,8 +344,8 @@ class BottleFront extends PositionComponent {
         canvas,
         remaining: bottle._iceRemaining,
         total: bottle.iceTotal,
-        label: bottle.iceLabel,
         alpha: bottle._iceAlpha,
+        pulse: bottle.icePulse,
         grow: bottle._crackGrow,
         shatter: bottle._shatter,
         previousCracks: bottle._previousCracks,

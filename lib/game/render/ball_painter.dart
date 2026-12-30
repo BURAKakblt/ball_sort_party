@@ -59,13 +59,26 @@ abstract final class BallArt {
   /// Resting tilt of oval balls (radians), so they read as an oval.
   static const _ovalTilt = -0.55;
 
-  /// Outline of a ball. Ovals stay inside the round slot (radius [r]).
+  /// Semi-axes of an oval ball, in radii. As large as the slot allows at
+  /// the resting tilt: the tips stay inside the glass (half width and the
+  /// rounded bottom are 1.24 r from the slot centre) and the height stays
+  /// below r, so neighbours never overlap (see ball_painter_test).
+  static const ovalRx = 1.15, ovalRy = 0.75;
+
+  /// Resting tilt of oval balls (public for the fit test).
+  static const ovalTilt = _ovalTilt;
+
+  /// Outline of a ball.
   static Path _silhouette(BallType type, double r) => type.isOval
-      ? (Path()..addOval(Rect.fromCenter(center: Offset.zero, width: r * 1.94, height: r * 1.24)))
+      ? (Path()..addOval(Rect.fromCenter(center: Offset.zero, width: r * ovalRx * 2, height: r * ovalRy * 2)))
       : (Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: r)));
 
+  /// Area to fill under the silhouette clip.
+  static Rect _fillRect(BallType type, double r) =>
+      Rect.fromCircle(center: Offset.zero, radius: type.isOval ? r * ovalRx : r);
+
   static void _paintBody(Canvas canvas, BallType type, double r) {
-    final circle = Rect.fromCircle(center: Offset.zero, radius: r);
+    final circle = _fillRect(type, r);
     final spec = _specs[type]!;
 
     canvas.save();
@@ -124,7 +137,7 @@ abstract final class BallArt {
     bool glossy = false,
     bool oval = false,
   }) {
-    final circle = Rect.fromCircle(center: Offset.zero, radius: r);
+    final circle = oval ? silhouette.getBounds() : Rect.fromCircle(center: Offset.zero, radius: r);
     canvas.save();
     canvas.clipPath(silhouette);
 
@@ -139,11 +152,8 @@ abstract final class BallArt {
           [0, 0.55, 1],
         ),
     );
-    // Rim light from the environment.
-    canvas.drawCircle(
-      Offset.zero,
-      r * 0.97,
-      Paint()
+    // Rim light from the environment (an oval follows its own outline).
+    final rimLight = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = r * 0.07
         ..shader = ui.Gradient.linear(
@@ -151,8 +161,15 @@ abstract final class BallArt {
           Offset(0, -r),
           [const Color(0x55FFFFFF), const Color(0x00FFFFFF)],
           [0, 0.45],
-        ),
-    );
+        );
+    if (oval) {
+      canvas.drawPath(
+        Path()..addOval(Rect.fromCenter(center: Offset.zero, width: r * (ovalRx * 2 - 0.06), height: r * (ovalRy * 2 - 0.06))),
+        rimLight,
+      );
+    } else {
+      canvas.drawCircle(Offset.zero, r * 0.97, rimLight);
+    }
     canvas.restore();
 
     // Specular highlights (an oval keeps them inside its silhouette).
@@ -456,7 +473,7 @@ abstract final class BallArt {
 
   static void _americanFootball(Canvas canvas, double r) {
     // Drawn in the oval's own frame: long axis horizontal (see _ovalTilt).
-    final rx = r * 0.97, ry = r * 0.62;
+    final rx = r * ovalRx, ry = r * ovalRy;
     // Pebbled leather.
     final rnd = math.Random(5);
     final grain = Paint()..color = const Color(0x1F2A0F02);

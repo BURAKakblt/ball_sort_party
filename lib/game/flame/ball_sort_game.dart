@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter/services.dart';
 
@@ -114,7 +115,9 @@ class BallSortGame extends FlameGame {
     final bottleH = cap + headroom + base;
     final byWidth = (w - margin * 2) / (perRow * bottleW + (perRow - 1) * gap);
     final byHeight = (h - 24) / (rows * (bottleH + liftRoom) + (rows - 1) * rowGap);
-    _d = math.max(18, math.min(math.min(byWidth, byHeight), 74));
+    // Always fits the canvas: a fixed minimum would push bottles over the
+    // UI around a small board (iPhone SE, landscape).
+    _d = math.max(1, math.min(math.min(byWidth, byHeight), 74));
 
     final totalH = rows * (bottleH + liftRoom) * _d + (rows - 1) * rowGap * _d;
     var top = (h - totalH) / 2 + liftRoom * _d;
@@ -190,7 +193,12 @@ class BallSortGame extends FlameGame {
       }
       _balls.add(list);
     }
+    boardRevision.value++;
   }
+
+  /// True once the board has bottles laid out (the accessibility layer
+  /// waits for it).
+  bool get boardReady => _rects.length == engine.state.bottleCount && _bottles.length == _rects.length;
 
   void _addBottle(int i) {
     final r = _rects[i];
@@ -269,6 +277,7 @@ class BallSortGame extends FlameGame {
 
   void _relayout({required bool animate}) {
     _computeLayout(_bottles.length);
+    boardRevision.value++;
     for (var i = 0; i < _bottles.length; i++) {
       final r = _rects[i];
       _bottles[i]
@@ -298,7 +307,16 @@ class BallSortGame extends FlameGame {
   /// Same as a player's tap on bottle [index] (previews, tests).
   void tapBottle(int index) => _onBottleTap(index);
 
+  /// Bumped whenever bottles move, change or get selected, so the
+  /// accessibility layer over the canvas can follow (board_semantics.dart).
+  final boardRevision = ValueNotifier<int>(0);
+
   void _onBottleTap(int index) {
+    _onBottleTapInner(index);
+    boardRevision.value++;
+  }
+
+  void _onBottleTapInner(int index) {
     if (_celebrating) return;
     final previous = engine.selected;
     final result = engine.tap(index);
@@ -433,6 +451,7 @@ class BallSortGame extends FlameGame {
     _bottles[move.to].completed = false;
     _animateTransfer(move.to, move.from);
     _syncMechanics(animate: false); // re-freeze / re-lock, never re-hide
+    boardRevision.value++;
     listener.onChanged?.call();
     return true;
   }

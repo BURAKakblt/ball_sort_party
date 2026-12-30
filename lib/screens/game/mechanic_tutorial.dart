@@ -89,7 +89,7 @@ class _MechanicIconPainter extends CustomPainter {
           ..lineTo(w, 0)
           ..close();
         canvas.drawPath(body, Paint()..color = const Color(0x33FFFFFF));
-        IceOverlay.forSize(w, h, body).paint(canvas, remaining: 3, total: 4, label: null);
+        IceOverlay.forSize(w, h, body).paint(canvas, remaining: 3, total: 4, counter: false);
         canvas.drawPath(
           body,
           Paint()

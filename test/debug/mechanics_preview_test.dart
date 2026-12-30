@@ -6,6 +6,8 @@ import 'package:ball_sort_party/debug/mechanics_preview.dart';
 import 'package:ball_sort_party/game/engine/game_engine.dart';
 import 'package:ball_sort_party/game/engine/mechanics.dart';
 import 'package:ball_sort_party/game/engine/solver.dart';
+import 'package:ball_sort_party/game/flame/ball_sort_game.dart';
+import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -42,6 +44,9 @@ void main() {
     await tester.pumpWidget(MechanicsPreviewApp(progress: progress, audio: AudioService.disabled()));
     await tester.pump(const Duration(milliseconds: 300));
     for (final page in ['Tahtalar', 'Sesler', 'Kartlar', 'Toplar']) {
+      // The page bar scrolls sideways on narrow screens.
+      await tester.ensureVisible(find.text(page));
+      await tester.pump();
       await tester.tap(find.text(page));
       await tester.pump(const Duration(milliseconds: 300));
       if (page == 'Tahtalar') {
@@ -71,6 +76,42 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
+
+  for (final (name, size) in const [
+    ('iPhone SE', Size(375, 667)),
+    ('iPhone 17 Pro Max landscape', Size(956, 440)),
+    ('iPad 13 landscape', Size(1376, 1032)),
+  ]) {
+    testWidgets('$name: board, note and controls never overlap', (tester) async {
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final progress = PlayerProgress.withStore(MemoryProgressStore());
+      await tester.pumpWidget(
+        MechanicsPreviewApp(progress: progress, audio: AudioService.disabled(), initialPage: 1, initialBoard: 4),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.takeException(), isNull);
+      final board = tester.getRect(find.byType(GameWidget<BallSortGame>));
+      final game = tester.widget<GameWidget<BallSortGame>>(find.byType(GameWidget<BallSortGame>)).game!;
+      // Everything drawn on the board stays inside its box…
+      for (var i = 0; i < game.engine.state.bottleCount; i++) {
+        final r = game.bottleRect(i).shift(board.topLeft);
+        expect(board.inflate(0.5).contains(r.topLeft) && board.inflate(0.5).contains(r.bottomRight), isTrue,
+            reason: 'bottle $i $r outside board $board');
+      }
+      // …and no control or text sits on the box.
+      for (final label in ['YENİDEN', 'OTOMATİK', 'GERİ AL', '+ŞİŞE', 'Az hareket', previewBoards[4].note]) {
+        final r = tester.getRect(find.text(label));
+        expect(r.overlaps(board.deflate(0.5)), isFalse, reason: '"$label" $r overlaps board $board');
+      }
+      expect(game.ballDiameter, greaterThanOrEqualTo(22));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 
   test('the app entry point never reaches the preview', () {
     final reachable = <String>{};

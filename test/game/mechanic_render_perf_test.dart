@@ -48,14 +48,16 @@ void main() {
     final breaking = _bottle()
       ..setIce(3, 1)
       ..setIce(3, 0, animate: true);
+    final lastMove = _bottle()..setIce(3, 1); // fragments + pulse
     // Warm up caches and the JIT.
-    for (final b in [plain, locked, frozen, breaking]) {
+    for (final b in [plain, locked, frozen, lastMove, breaking]) {
       _frameCost(b, frames: 60);
     }
     final costs = {
       'plain': _frameCost(plain),
       'locked': _frameCost(locked),
       'ice': _frameCost(frozen),
+      'ice last move': _frameCost(lastMove),
       'shatter': _frameCost(breaking, frames: 30),
     };
     // ignore: avoid_print
@@ -72,8 +74,8 @@ void main() {
     final body = _bottle().bodyPath()..close();
     expect(identical(IceOverlay.forSize(60, 220, body), IceOverlay.forSize(60, 220, body)), isTrue);
     expect(identical(LockOverlay.forSize(60, 220), LockOverlay.forSize(60, 220)), isTrue);
-    final b = _bottle()..setIce(4, 3);
-    expect(identical(b.iceLabel, b.iceLabel), isTrue); // laid out once per value
+    // Counter digits are vector glyphs built once (no text layout at all).
+    expect(identical(Numerals.glyph(3), Numerals.glyph(3)), isTrue);
   });
 
   test('effects never stack: a reveal or unlock restarts instead of piling up', () {
